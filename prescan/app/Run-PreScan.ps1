@@ -147,6 +147,7 @@ function Read-AiOutput($lines) {
   $map  = @{}
   $skip = ""
   $fail = ""
+  $stop = ""
   $http = ""
   $trace = ""
   foreach ($t in @($lines)) {
@@ -161,12 +162,15 @@ function Read-AiOutput($lines) {
     if ($m.Success) { $skip = $m.Groups[1].Value; continue }
     $m = [regex]::Match($s, '^\[ai-review\] (?:call failed|ERROR): (.+?)\. Verdict unchanged\.')
     if ($m.Success) { $fail = $m.Groups[1].Value; continue }
+    # the review ended before every call was made: "<why>, <n> finding(s) not reviewed"
+    $m = [regex]::Match($s, '^\[ai-review\] stopped: (.+?)\. Verdict unchanged')
+    if ($m.Success) { $stop = $m.Groups[1].Value; continue }
     $m = [regex]::Match($s, '^\[ai-review\] HTTP (\d+ in [\d.,]+s)')
     if ($m.Success) { $http = $m.Groups[1].Value; continue }
     $m = [regex]::Match($s, '^\[ai-review\] status=\S+ trace_id=(\S+)')
     if ($m.Success) { $trace = $m.Groups[1].Value }
   }
-  return @{ Map = $map; Skip = $skip; Fail = $fail; Http = $http; Trace = $trace }
+  return @{ Map = $map; Skip = $skip; Fail = $fail; Stop = $stop; Http = $http; Trace = $trace }
 }
 
 # "<path>:<line>  AI-<CATEGORY>  <what the Agent wrote>" lines of the AI check (report, warnings) -> list of
@@ -251,6 +255,10 @@ function New-BlockItem([string]$group, $f, $aiMap, [string]$pendingState, $ruleI
         $state = "kept"
       } elseif ([string]$a.Note -eq "no valid answer") {
         $state = "no_answer"
+      } elseif ([string]$a.Note -eq "call failed") {
+        $state = "pending_failed"       # the call that carried this finding failed; other calls may have worked
+      } elseif ([string]$a.Note -eq "not reviewed") {
+        $state = "not_reviewed"         # the review ended (time limit, Agent failing) before this finding was sent
       }
       if ($nm.Success) {
         $verdict    = $nm.Groups[1].Value
@@ -493,6 +501,19 @@ try {
   if (Test-Setting "quality_ai_review") { $qualityAi = (([string](Get-Setting "quality_ai_review")).Trim().ToLowerInvariant() -ne "false") }
   $qualityAiProgram = ([string](Get-Setting "quality_ai_program")).Trim()
   if ($qualityAiProgram -notmatch '^[A-Za-z0-9_-]+$') { $qualityAiProgram = "" }
+  # both AI reviews: findings per call and minutes for the whole review (same items, defaults and bounds as
+  # Run-SecretScan.ps1). An Invoke-AiReview.ps1 from before these limits existed does not get them.
+  $aiReviewBatch   = 8
+  $aiReviewMinutes = 3
+  $n = 0
+  if ((Test-Setting "ai_review_batch_size") -and [int]::TryParse(([string](Get-Setting "ai_review_batch_size")).Trim(), [ref]$n) -and $n -ge 1 -and $n -le 50) { $aiReviewBatch = $n }
+  if ((Test-Setting "ai_review_max_minutes") -and [int]::TryParse(([string](Get-Setting "ai_review_max_minutes")).Trim(), [ref]$n) -and $n -ge 1 -and $n -le 30) { $aiReviewMinutes = $n }
+  $aiReviewArgs = @()
+  try {
+    if ([System.IO.File]::ReadAllText((Join-Path $tools "Invoke-AiReview.ps1")) -match '\$BatchSize\b') {
+      $aiReviewArgs = @("-BatchSize", [string]$aiReviewBatch, "-MaxMinutes", [string]$aiReviewMinutes)
+    }
+  } catch { }
   # the AI check in CI: "yes", "off_project" (ai_check is not true), "off_branch" (ai_check_branches) or "unknown"
   # (the list names branches and the branch is not known here). Here it runs when the user ticks it, either way.
   $aiCheckCi = "off_project"
@@ -788,14 +809,14 @@ try {
       $sPending = "pending_" + $aiBlockedReason
       Write-Log ("[prescan] AI review not asked: " + $aiBlockedReason)
     } else {
-      $a = Invoke-Child $aiScript @("-FindingsPath", $sFind, "-ReportPath", $sReport, "-InfoPath", $sInfo)
+      $a = Invoke-Child $aiScript (@("-FindingsPath", $sFind, "-ReportPath", $sReport, "-InfoPath", $sInfo) + $aiReviewArgs)
       $p = Read-AiOutput $a.Lines
       $sAiMap = $p.Map
       $sAi.http  = $p.Http
       $sAi.trace = $p.Trace
       if ($p.Skip)     { $sAi.status = "skipped"; $sAi.detail = $p.Skip; $sPending = "pending_skipped" }
       elseif ($p.Fail) { $sAi.status = "failed";  $sAi.detail = $p.Fail; $sPending = "pending_failed" }
-      else             { $sAi.status = "done" }
+      else             { $sAi.status = "done"; $sAi.detail = $p.Stop }
       if ($a.Code -eq 0) { $sCode = 0 }
     }
   }
@@ -877,14 +898,14 @@ try {
     } else {
       $aiArgs = @("-FindingsPath", $qFind, "-ReportPath", $qReport, "-PromptPath", $qPrompt, "-PromptOnly", "-PositiveVerdict", "violation")
       if ($qualityAiProgram) { $aiArgs += @("-ProgramCode", $qualityAiProgram) }
-      $a = Invoke-Child $aiScript $aiArgs
+      $a = Invoke-Child $aiScript ($aiArgs + $aiReviewArgs)
       $p = Read-AiOutput $a.Lines
       $qAiMap = $p.Map
       $qAi.http  = $p.Http
       $qAi.trace = $p.Trace
       if ($p.Skip)     { $qAi.status = "skipped"; $qAi.detail = $p.Skip; $qPending = "pending_skipped" }
       elseif ($p.Fail) { $qAi.status = "failed";  $qAi.detail = $p.Fail; $qPending = "pending_failed" }
-      else             { $qAi.status = "done" }
+      else             { $qAi.status = "done"; $qAi.detail = $p.Stop }
       if ($a.Code -eq 0) { $qCode = 0 }
     }
   }

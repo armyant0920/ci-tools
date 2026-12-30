@@ -76,7 +76,7 @@ try {
   $neededParams = @{
     "Scan-Secrets.ps1"     = @("Root", "RulesPath", "Diff", "WholeFiles", "ReportPath", "FindingsPath", "WarningsPath", "MarkPassed", "PlainSnippets", "SnippetContext", "FilesPath", "RangesPath")
     "Check-GuardFiles.ps1" = @("Root", "ResultPath")
-    "Invoke-AiReview.ps1"  = @("FindingsPath", "ReportPath", "InfoPath", "PromptPath", "ProgramCode", "PromptOnly", "PositiveVerdict")
+    "Invoke-AiReview.ps1"  = @("FindingsPath", "ReportPath", "InfoPath", "PromptPath", "ProgramCode", "PromptOnly", "PositiveVerdict", "BatchSize", "MaxMinutes")
     "Invoke-AiCodeCheck.ps1" = @("Root", "FilesPath", "ConfigPath", "ReportPath", "WarningsPath", "SkippedPath", "StatusPath", "KnownPaths", "ChangedPath", "OffFile", "ProgramCode", "NewSite")
   }
   $latin1  = [System.Text.Encoding]::GetEncoding(28591)

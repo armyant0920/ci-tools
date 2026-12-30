@@ -25,7 +25,9 @@
     "機密命中的 AI 複審：由 secret-scan-rules.json 各規則的 ai_review 決定，目前都是 false。",
     "quality_ai_review：品質規則中標示 ai_review 的命中，是否交給 AI 確認是不是誤判（true／false）。AI 只能清除誤判；沒回應或沒把握時維持擋下。",
     "quality_ai_program：品質確認要呼叫的 Agent 程式代碼。空白＝與機密複審相同的程式。",
-    "ai_skill、ai_skill_version：機密複審用的 Agent skill 名稱與預期版本（空白＝不檢查版本）。複審關閉時沒有作用。"
+    "ai_skill、ai_skill_version：機密複審用的 Agent skill 名稱與預期版本（空白＝不檢查版本）。複審關閉時沒有作用。",
+    "ai_review_batch_size：AI 重判（機密複審、品質確認共用）每次呼叫送幾筆命中，沒寫＝8（1～50）。命中多時分成多次呼叫依序送出，不會因為筆數多就整批不審。Agent 的回覆太長會失敗，不要調太大。",
+    "ai_review_max_minutes：一次 AI 重判最多幾分鐘，沒寫＝3（1～30）。時間到了還沒送出的命中、呼叫失敗的那幾筆都維持擋下；連續兩次呼叫失敗也會停止。只有被擋下的 job 才會花這段時間。"
   ],
   "description": "",
   "exclude": [],
@@ -48,5 +50,7 @@
   "quality_ai_review": false,
   "quality_ai_program": "",
   "ai_skill": "secret-review",
-  "ai_skill_version": ""
+  "ai_skill_version": "",
+  "ai_review_batch_size": 8,
+  "ai_review_max_minutes": 3
 }

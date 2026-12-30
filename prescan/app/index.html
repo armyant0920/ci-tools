@@ -432,8 +432,17 @@ const ERRORS = {
   too_many_files: "檔案超過 20000 個，請改選較小的資料夾。", process_ended: "預掃程式意外結束。", secret_scan_failed: "機密掃描程式執行失敗；在 CI 這樣也會讓 job 失敗。"
 };
 
+// why the AI review ended before every finding was sent: "<why>, <n> finding(s) not reviewed"
+function aiStopText(d) {
+  const m = /(\d+) finding\(s\) not reviewed/.exec(d || "");
+  const n = m ? m[1] + " 筆" : "部分";
+  if (/time limit/.test(d)) return "時間上限到了，" + n + "沒有審到，維持擋下";
+  if (/failed 2 calls in a row/.test(d)) return "Agent 連續兩次呼叫失敗，" + n + "沒有審到，維持擋下";
+  if (/review skill/.test(d)) return "Agent 上的審查 skill 不是預期的，" + n + "沒有審到，維持擋下";
+  return d;
+}
+
 function aiSkipText(d) {
-  if (/exceed the limit/.test(d)) return "可送審的筆數超過上限，CI 也不會送 AI";
   if (/ERP_AGENT_API_KEY/.test(d)) return "沒有 Agent 金鑰";
   if (/no finding comes from a rule/.test(d)) return "擋下的規則都不開放 AI 判定";
   return d;
@@ -503,7 +512,7 @@ function stageView(st) {
       const left = st.reviewable - st.cleared;
       cls = left > 0 ? "st-block" : "st-pass";
       label = "清除 " + st.cleared + " / " + st.reviewable + " 筆";
-      det = (st.http ? "HTTP " + st.http : "") + (st.trace ? "，" + st.trace : "");
+      det = (st.http ? "HTTP " + st.http : "") + (st.trace ? "，" + st.trace : "") + (st.detail ? "；" + aiStopText(st.detail) : "");
     }
     else if (s === "off") { cls = "st-warn"; label = "未執行"; det = "已取消勾選 AI 確認；CI 會送 AI（" + st.reviewable + " 筆）"; }
     else if (s === "no_key") { cls = "st-warn"; label = "未執行"; det = "沒有 Agent 金鑰；CI 會送 AI（" + st.reviewable + " 筆）"; }
@@ -525,7 +534,8 @@ function aiCell(f) {
   if (s === "no_answer") return '<span class="ai pending">AI 沒有有效回覆，維持擋下</span>';
   if (s === "pending_off" || s === "pending_no_key") return '<span class="ai pending">未送 AI；CI 會送，可能被清除</span>';
   if (s === "pending_failed") return '<span class="ai pending">AI 呼叫失敗，維持擋下</span>';
-  if (s === "pending_skipped") return '<span class="ai none">超過送審上限，CI 也不送</span>';
+  if (s === "not_reviewed") return '<span class="ai pending">AI 沒有審到（時間上限或 Agent 失敗），維持擋下</span>';
+  if (s === "pending_skipped") return '<span class="ai none">未送 AI，維持擋下</span>';
   if (s === "pending_secret_blocked") return '<span class="ai none">機密未通過，CI 不送 AI</span>';
   if (s === "pending_off_project" || s === "pending_no_prompt") return '<span class="ai none">CI 不送 AI</span>';
   if (s === "not_reviewable") return '<span class="ai none">規則不開放 AI 判定</span>';
@@ -711,6 +721,8 @@ function aiText(f) {
     case "kept": return "AI 確認：" + v + (f.ai_reason ? "，" + f.ai_reason : "");
     case "cleared": return "AI 判定誤判：" + (f.ai_reason || "");
     case "no_answer": return "AI 沒有有效回覆";
+    case "pending_failed": return "AI 呼叫失敗，維持擋下";
+    case "not_reviewed": return "AI 沒有審到（時間上限或 Agent 失敗），維持擋下";
     case "pending_off": case "pending_no_key": return "未經 AI 確認（CI 會送 AI，可能被判定為誤判）";
     default: return "";
   }

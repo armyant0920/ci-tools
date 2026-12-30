@@ -41,6 +41,8 @@
 # Two more AI calls remain in the code, off as delivered. Both can only clear findings of the fixed rules:
 #   - secret findings    of rules marked "ai_review": true in secret-scan-rules.json (none is)
 #   - quality findings   when quality_ai_review is true in the project settings (it is false)
+# Both send the findings in calls of ai_review_batch_size, one after the other, for at most ai_review_max_minutes;
+# what was not answered by then stays blocked (Invoke-AiReview.ps1).
 #
 # An old pipeline that is run again: when its commit is older than the last one that passed on this branch, the job
 # stops at once and fails (so that the old commit is not deployed); nobody is mailed and nothing is recorded.
@@ -92,6 +94,12 @@ try {
   }
   $qualityAi        = Get-SettingBool "quality_ai_review" $false
   $qualityAiProgram = Get-SettingProgram "quality_ai_program"
+  # both AI reviews (secret findings, quality findings): findings per call, and minutes for the whole review.
+  # The review stops by itself at the time limit; $aiReviewLimit is the moment it is ended from here.
+  $aiReviewBatch   = Get-SettingInt "ai_review_batch_size" 8 1 50
+  $aiReviewMinutes = Get-SettingInt "ai_review_max_minutes" 3 1 30
+  $aiReviewArgs    = @("-BatchSize", [string]$aiReviewBatch, "-MaxMinutes", [string]$aiReviewMinutes)
+  $aiReviewLimit   = $aiReviewMinutes * 60 + 90
   # the AI check: off unless the settings switch it on; ai_check_branches: only on those branches
   $aiCheckOn  = Get-SettingBool "ai_check" $false
   $aiCheckOff = "switched off in the project settings (ai_check)"
@@ -219,7 +227,7 @@ try {
         Write-Host ("[ai-review] not asked, AI is switched off (" + $sw.Why + "). The findings stay as they are.")
       } else {
         $t = [System.Diagnostics.Stopwatch]::StartNew()
-        $rc = Invoke-Child (Join-Path $scriptDir "Invoke-AiReview.ps1") @("-FindingsPath", $findings, "-ReportPath", $report, "-InfoPath", $aiInfo) 120
+        $rc = Invoke-Child (Join-Path $scriptDir "Invoke-AiReview.ps1") (@("-FindingsPath", $findings, "-ReportPath", $report, "-InfoPath", $aiInfo) + $aiReviewArgs) $aiReviewLimit
         if ($rc -eq 0) { $code = 0 }
         Add-StepTime "AI review" $t
       }
@@ -276,7 +284,7 @@ try {
           } else {
             $aiArgs = @("-FindingsPath", $qFindings, "-ReportPath", $qReport, "-PromptPath", $qPrompt, "-PromptOnly", "-PositiveVerdict", "violation")
             if ($qualityAiProgram) { $aiArgs += @("-ProgramCode", $qualityAiProgram) }
-            $rc = Invoke-Child (Join-Path $scriptDir "Invoke-AiReview.ps1") $aiArgs 120
+            $rc = Invoke-Child (Join-Path $scriptDir "Invoke-AiReview.ps1") ($aiArgs + $aiReviewArgs) $aiReviewLimit
             if ($rc -eq 0) { $qCode = 0 }
           }
         }

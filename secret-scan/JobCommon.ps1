@@ -48,6 +48,15 @@ function Get-SettingBool([string]$name, [bool]$default) {
   return ($t -eq "true")
 }
 
+# A whole number between $min and $max. $default is used when neither file has it or the value is not such a number.
+function Get-SettingInt([string]$name, [int]$default, [int]$min, [int]$max) {
+  if (-not (Test-Setting $name)) { return $default }
+  $n = 0
+  if (-not [int]::TryParse(([string](Get-Setting $name)).Trim(), [ref]$n)) { return $default }
+  if ($n -lt $min -or $n -gt $max) { return $default }
+  return $n
+}
+
 # The name of an Agent program, or "" when it is empty or holds anything unexpected.
 function Get-SettingProgram([string]$name) {
   $t = ([string](Get-Setting $name)).Trim()
