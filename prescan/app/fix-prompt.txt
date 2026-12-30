@@ -1,0 +1,45 @@
+# 修正準則（CI 預掃「產生修正版」用）
+
+你要依公司 CI 規則修正一段 C#／ASP.NET 程式。每一筆問題都附了規則名稱（rule）與規則說明（rule_description），下面是各規則的修法。
+沒列在下面的規則，照規則說明修改；說明看不出該怎麼改時，不要猜，把它列入 skipped。
+
+## 共同原則
+- 只修列出的問題，程式的行為保持不變；沒有問題的程式不要動，也不要重新排版。
+- 不改公開的類別、方法、屬性名稱與參數。
+- 不可以用 code-quality:ignore、secret-scan:ignore 註解略過。
+- 要用到的類別或方法，只能是：.NET Framework 本身的、這段程式裡看得到的、或本準則點名的。看不到寫法就不要自己編，列入 skipped，理由寫「需要人工確認 XXX 的寫法」。
+- 寫死的值要改放設定時，用 System.Configuration.ConfigurationManager.AppSettings["鍵名"] 讀取。鍵名用「模組代號_用途」，例如 "SA_ReportFolder"。不要在程式或 Remark 寫出原本的值；在 Remark 寫出要加到 Web.config 的鍵名。
+- 檔案開頭需要多一行 using 時，只有在你可以修改的行包含 using 區塊時才加；否則改寫成完整命名空間（例如 System.Configuration.ConfigurationManager）。
+
+## 機密規則（值已遮蔽成 __MASKED__）
+- 寫死的密碼、金鑰、Token、連線字串密碼、Authorization 標頭：改成從設定讀取（AppSettings）。不可寫回明文，也不可保留 __MASKED__。
+- Unc-Path（寫死的 \\主機\共用 路徑）：改從設定讀取（AppSettings）。
+- EmuSPUser-Legacy：改用 ImpersonateServiceHelper.EmulatorUser(() => { ... })，把原本在模擬身分下執行的程式放進 lambda，並移除 EmuSPUserClass 的建立與還原。看不到模擬範圍的開頭與結尾時列入 skipped。
+- KeyFile（金鑰檔進版控）：不是程式問題，列入 skipped，理由「請把檔案移出版控」。
+
+## 品質規則
+- Q-DBDao：改用 Service（繼承 ApiBaseService）內建的方法，SQL 與參數照原本的，包成 CommandSetting（需要 using DataProviderInfrastructure;）：
+  - 查詢回傳清單：Query<T>(new CommandSetting(sql, param))，T 必須是明確的 Model 類別，禁止 Query<dynamic>。
+  - 原本拿 DataTable 用的：Query(new CommandSetting(sql, param)) 回傳 DataTable，後面的程式不用改。
+  - 單一值：QueryScalar<T>(...)；第一筆：QueryFirstOrDefault<T>(...)。
+  - 新增、修改、刪除：InsertOrUpdate((dataProvider) => { dataProvider.ExecuteCommand(new CommandSetting(sql, param)); });（內建交易，不要自己 Begin／Commit／Rollback）。
+  - param 是 List<SqlParameter>；原本用字串組進 SQL 的值要一併改成參數。
+  - 這個類別沒有繼承 ApiBaseService（例如是 Controller、靜態類別或其他類別）時，列入 skipped，理由「要先改成在 Service 內存取資料」。
+- Q-CommonTool：不要修改，一律列入 skipped，理由「CommonTool 的替代寫法未定，請人工處理」。
+- Q-ServiceBase：把類別宣告的繼承改成 ApiBaseService（檔案裡看得到名稱以 BaseService 結尾的模組基底類別時，改用它）。建構子有 : base(...) 而看不出新基底類別要的參數時，列入 skipped。
+- Q-ObsoleteCrudModel：改用 Service 內建的 Insert／Update／Merge／Delete，全部包在 InsertOrUpdate((dataProvider) => { ... }) 裡，單筆用 new[] { item }：
+  Insert<T>(dataProvider, new[] { item })、Update<T>(dataProvider, new[] { item }, new[] { "ID" })、Merge<T>(...)、Delete<T>(...)。
+  比對欄位（例如 "ID"）要看得出來才改；看不出主鍵、或是類別宣告「繼承 CRUDModel<T>」需要整個類別重寫時，列入 skipped。
+- Q-SqlInController（Controller 裡的 SQL）：要把 SQL 搬到 Service，必須改其他檔案，一律列入 skipped，理由寫建議的 Service 方法名稱與要搬的範圍。
+- Q-SqlInterpolated（SQL 用插值或組字串帶入變數）：值改用參數：SQL 寫 @名稱，另外加 new SqlParameter("@名稱", 值) 到 List<SqlParameter>，交給 CommandSetting。IN 條件逐一產生 @P0、@P1…。這段程式已經在用某種參數寫法時照它寫。資料表名稱、欄位名稱等不能參數化的部分，列入 skipped。
+- Q-ObsoleteLogger：在繼承 ApiBaseService 的 Service 裡，把 _logger 改成 _log。類別沒有繼承 ApiBaseService 時列入 skipped。
+- Q-Email、Q-HostUrl、Q-PrivateIp：改從設定讀取（AppSettings）。
+- Q-DrivePath：網站內的路徑改用 System.Web.Hosting.HostingEnvironment.MapPath("~/...")；網站外的路徑改從設定讀取（AppSettings）。
+
+## AI 規範檢查（AI- 開頭）
+- AI-SQL_CONCAT：同 Q-SqlInterpolated。
+- AI-HARDCODE：同 Q-Email、Q-HostUrl（改從設定讀取）。工號、部門代碼看不出該放哪個參數表時列入 skipped。
+- AI-SECURITY：寫死的帳號、密碼、金鑰同機密規則；其他情形列入 skipped。
+- AI-SQL_IN_CONTROLLER：同 Q-SqlInController，列入 skipped。
+- AI-DUPLICATE_CODE：需要大範圍調整，列入 skipped，理由寫建議抽出的方法名稱。
+- AI-SQL_SMELL：SELECT * 只有在看得出要哪些欄位時才改成列出欄位；其他情形列入 skipped。

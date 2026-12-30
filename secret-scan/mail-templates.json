@@ -1,0 +1,79 @@
+{
+  "_readme": [
+    "CI 檢查（機密掃描、代碼品質規則、AI 規範檢查）與 ci-tools 派送的所有信件、webhook 文字。.ps1 必須是純 ASCII，所以中文都放在這裡（UTF-8）。",
+    "{名稱} 會換成實際內容，不認得的 {名稱} 會原樣保留。每一段可用的名稱列在該段的 _tokens。",
+    "subject、webhook 是純文字；body 是 HTML，文字類的內容會自動跳脫，HTML 裡的屬性請用單引號。",
+    "改完 push 到 ci-tools，派送前會檢查 JSON 格式與必要的項目是否齊全，有問題就不會派送。"
+  ],
+  "common": {
+    "_tokens": "所有段落都可用：project、ref、sha、user、login、pipeline_url；body 另外可用 table（下面這張表）",
+    "head": "<html><body style='font-family:Arial,sans-serif;font-size:14px;color:#2c3e50'>",
+    "tail": "</body></html>",
+    "table": "<table cellpadding='6' style='border-collapse:collapse'><tr><td><b>專案</b></td><td>{project}</td></tr><tr><td><b>分支 / Tag</b></td><td>{ref}</td></tr><tr><td><b>Commit</b></td><td>{sha}</td></tr><tr><td><b>操作人員</b></td><td>{user}</td></tr><tr><td><b>Pipeline</b></td><td><a href='{pipeline_url}'>查看 Pipeline 記錄</a></td></tr></table>"
+  },
+  "guard": {
+    "_tokens": "count（異動項數）、list（異動項目）",
+    "subject": "⚠️ 【CI】{project} 掃描防護設定有異動 ({ref})",
+    "webhook": "⚠️ [CI] 掃描防護設定有異動 - {project} ({ref}) {count} 項\nBy: {user}\n{pipeline_url}",
+    "body": "<h2 style='color:#b9770e'>⚠️ 掃描防護設定有異動</h2>{table}<p><b>異動項目</b>（changed 是內容變更，added 是新增，removed 是移除）</p><p style='font-family:Consolas,monospace'>{list}</p><p>這個專案的 .gitlab-ci.yml 決定是否執行機密掃描與後續部署，請確認異動內容。掃描規則、例外、放行人員與信件內容由 ci-tools 專案管理，異動時另有通知。</p>"
+  },
+  "released": {
+    "_tokens": "count（筆數）、list（被放行的位置）、ai_note（AI 沒有檢查完整的說明）、quality_legend（品質規則說明）、ai_section、warn_section",
+    "subject": "⚠️ 【CI】{project} CI 檢查已由核准人放行 ({ref})",
+    "webhook": "⚠️ [CI] CI 檢查已由核准人放行 - {project} ({ref}) {count} 筆\nBy: {user}\n{pipeline_url}",
+    "body": "<h2 style='color:#b9770e'>⚠️ CI 檢查（機密掃描／代碼品質規則／AI 規範檢查）已由核准人放行</h2>{table}<p><b>放行者</b>：{user}（{login}），只對這個 commit 有效，下一次 push 仍會擋下同一筆。</p><p><b>被放行的位置（檔案:行號　規則　[寫下該行的人]）</b>，共 {count} 筆，最多列 30 筆</p><p style='font-family:Consolas,monospace'>{list}</p>{quality_legend}{ai_note}{ai_section}{warn_section}"
+  },
+  "blocked": {
+    "_tokens": "count（筆數）、list（仍被擋下的位置）、ai_note（AI 沒有檢查完整的說明）、quality_legend（品質規則說明）、ai_section、warn_section",
+    "subject": "❌ 【CI】{project} CI 檢查未通過 ({ref})",
+    "webhook": "❌ [CI] CI 檢查未通過 - {project} ({ref}) {count} 筆\nBy: {user}\n{pipeline_url}",
+    "body": "<h2 style='color:#c0392b'>❌ CI 檢查未通過（機密掃描／代碼品質規則／AI 規範檢查）</h2>{table}<p><b>仍被擋下的位置（檔案:行號　規則　[寫下該行的人]）</b>，共 {count} 筆，最多列 30 筆，不含機密內容</p><p style='font-family:Consolas,monospace'>{list}</p>{quality_legend}<p>檢查的是這個分支上次通過之後改到的檔案（之前被擋下的推送也算在內），而且是整個檔案：檔案裡原本就有的問題也要修正。</p><p>規則名稱以 Q- 開頭的，以及 Unc-Path、EmuSPUser-Legacy，是代碼品質規則；以 AI- 開頭的是 AI 規範檢查（由 AI 讀整個檔案判定，只有判定為確定的項目會擋），其餘是機密規則。確定是誤判時，可在該行加上註解：品質規則用 code-quality:ignore，機密規則用 secret-scan:ignore；AI 規範檢查沒有行內註解可用，請核准人放行。核准人可在 GitLab 對這個失敗的 job 按 Retry 放行（只對這個 commit 有效）。</p>{ai_note}{ai_section}{warn_section}"
+  },
+  "warning": {
+    "_tokens": "warn_section",
+    "subject": "⚠️ 【CI】{project} 代碼品質警告 ({ref})",
+    "body": "<h2 style='color:#b9770e'>⚠️ CI 檢查通過，但有代碼品質警告</h2>{table}{warn_section}"
+  },
+  "incomplete": {
+    "_tokens": "ai_note（哪裡沒有檢查完整）、warn_section",
+    "subject": "⚠️ 【CI】{project} 檢查通過，但 AI 規範檢查不完整 ({ref})",
+    "body": "<h2 style='color:#b9770e'>⚠️ CI 檢查通過，但 AI 規範檢查沒有檢查完整</h2>{table}{ai_note}{warn_section}"
+  },
+  "ai_alert": {
+    "_tokens": "job、what（狀況，下面的 what_ 文字）、timeouts（逾時次數）、failures（失敗次數，含逾時）、not_checked（沒檢查到的段數）、reason（最後一次失敗的訊息）、wait（單次呼叫最多等幾秒）、quiet（多久內只寄一封）、file（停用 AI 的檔案）",
+    "what_timeout": "呼叫逾時，Agent 沒有在時限內回應",
+    "what_down": "連不上 Agent，或 Agent 回傳伺服器錯誤",
+    "what_refused": "Agent 拒絕呼叫（例如金鑰或程式代碼不對）",
+    "what_bad": "Agent 有回應，但內容不能用",
+    "what_stopped": "呼叫在 Agent 端被管理者停止",
+    "subject": "⚠️ 【CI】Agent 異常：{project} 的 AI 檢查沒有完成 ({ref})",
+    "body": "<h2 style='color:#b9770e'>⚠️ Agent 異常，這個 job 的 AI 檢查提前結束</h2>{table}<p><b>Job</b>：{job}</p><p><b>狀況</b>：{what}。失敗 {failures} 次，其中逾時 {timeouts} 次；{not_checked} 段沒有檢查。</p><p><b>最後一次失敗的訊息</b>：{reason}</p><p>這次不會因此擋下部署，通知信會寫明沒有檢查完整。AI 沒有被停用，後面的 job 會照常呼叫；Agent 還沒恢復的話，每個 job 可能要等約 {wait} 秒才放棄。同樣的狀況 {quiet} 分鐘內只寄這一封。</p><p>要先停用所有專案的 AI：在 Runner 主機建立 {file}（空檔即可），刪除就恢復。</p>"
+  },
+  "sections": {
+    "_tokens": "warn、quality_warn、ai_check_warn：count、list、legend_block；ai_incomplete：why、detail、scope；ai_incomplete_part：count、list、which；ai_incomplete_new：changed；why_*：沒有檢查完整的原因；legend：legend；legend_item：name、description；ai：skill_name、skill_version",
+    "warn": "<h3 style='color:#b9770e'>⚠️ 代碼品質警告（不擋部署）</h3><p><b>位置（檔案:行號　規則　[寫下該行的人]）</b>，共 {count} 筆，最多列 30 筆</p><p style='font-family:Consolas,monospace'>{list}</p>{legend_block}<p>這些寫法不影響本次部署，但請盡快修正。確定是合理的寫法，可在該行加上註解 secret-scan:ignore。</p>",
+    "quality_warn": "<h3 style='color:#b9770e'>🛠️ 代碼可維護性警告（不擋部署）</h3><p><b>位置（檔案:行號　規則　[寫下該行的人]）</b>，共 {count} 筆，最多列 30 筆</p><p style='font-family:Consolas,monospace'>{list}</p>{legend_block}<p>檢查的是這個分支上次通過之後改到的檔案（整個檔案）。這些寫法不影響本次部署，但請盡快修正。確定是合理的寫法，可在該行加上註解 code-quality:ignore。</p>",
+    "ai_check_warn": "<h3 style='color:#b9770e'>🤖 AI 規範檢查的警告（不擋部署）</h3><p><b>位置（檔案:行號　類別　方法：說明　[寫下該行的人]）</b>，共 {count} 筆，最多列 30 筆</p><p style='font-family:Consolas,monospace'>{list}</p>{legend_block}<p>AI 檢查的是這個分支上次通過之後改到的程式檔（整個檔案），行號可能與實際位置差幾行，請以方法名稱為準。標示［待確認］的項目，AI 單看這個檔案無法確定，請人工判斷。這些項目不影響本次部署。</p>",
+    "ai_incomplete": "<h3 style='color:#b9770e'>⚠️ AI 規範檢查沒有檢查完整</h3><p><b>原因</b>：{why}（{detail}）</p>{scope}<p>固定規則（機密、品質）已全部檢查完。沒檢查到的部分如果有高風險問題，這次不會被擋下。要補檢查：用預掃勾選「AI 規範檢查」跑這次改到的檔案。</p>",
+    "ai_incomplete_all": "<p>這次要檢查的程式檔都沒有經過 AI 檢查。</p>",
+    "ai_incomplete_part": "<p>{which}</p><p>沒有檢查的共 {count} 段，最多列 30 段；其餘已經檢查，結果有效。（檔案:起訖行號　[block＝會擋的類別／warn＝只警告的類別，changed＝上次通過之後改到的]　原因）</p><p style='font-family:Consolas,monospace'>{list}</p>",
+    "ai_incomplete_new": "<b>上次通過之後改到的程式，有 {changed} 段沒有檢查到。</b>",
+    "ai_incomplete_old": "上次通過之後改到的程式都已經檢查；沒檢查到的是同檔案裡沒有改的舊程式。",
+    "why_off": "AI 已被手動停用",
+    "why_agent": "Agent 沒有回應，或回覆不能用",
+    "why_time": "超過 AI 檢查的時間上限",
+    "why_setup": "缺少金鑰或規範檔，無法呼叫 AI",
+    "why_large": "檔案超過大小上限",
+    "why_error": "AI 檢查的程式執行失敗",
+    "why_secret": "機密規則沒有通過，檔案不送 AI；修正後重新推送就會檢查",
+    "legend": "<p>{legend}</p>",
+    "legend_item": "<b>{name}</b>：{description}",
+    "ai": "<p><b>AI 複審使用的準則</b>：{skill_name}，版本 {skill_version}。AI 只能把誤判的項目清除，上面列出的是複審後仍被擋下的項目。</p>"
+  },
+  "deploy": {
+    "_tokens": "version（新版本）、previous（上一版）、root（Runner 主機上的資料夾）、count、list（異動檔案）",
+    "subject": "⚠️ 【CI】ci-tools 已派送新版本 {version}",
+    "webhook": "⚠️ [CI] ci-tools 已派送新版本 {version}（上一版 {previous}），異動 {count} 項\nBy: {user}\n{pipeline_url}",
+    "body": "<h2 style='color:#b9770e'>⚠️ 共用 CI 腳本（ci-tools）有異動，已派送到 Runner 主機</h2><table cellpadding='6' style='border-collapse:collapse'><tr><td><b>新版本</b></td><td>{version}</td></tr><tr><td><b>上一版</b></td><td>{previous}</td></tr><tr><td><b>Commit</b></td><td>{sha}</td></tr><tr><td><b>操作人員</b></td><td>{user}</td></tr><tr><td><b>Pipeline</b></td><td><a href='{pipeline_url}'>查看 Pipeline 記錄</a></td></tr></table><p><b>異動檔案</b>（A 新增、M 修改、D 刪除），共 {count} 項，最多列 100 項</p><p style='font-family:Consolas,monospace'>{list}</p><p>這些檔案決定所有專案的機密掃描規則、例外、放行人員與通知內容，下一個 pipeline 起生效，請確認異動內容。</p><p>要退回上一版：把 Runner 主機 {root}\\current.txt 的內容改成上一版的資料夾名稱。</p>"
+  }
+}

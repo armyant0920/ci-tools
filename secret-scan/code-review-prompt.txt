@@ -1,0 +1,1 @@
+請檢視專案 ID {project_id}（{project_path}）的提交紀錄 {sha}

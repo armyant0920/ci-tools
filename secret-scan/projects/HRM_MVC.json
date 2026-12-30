@@ -1,0 +1,15 @@
+{
+  "_readme": [
+    "HRM_MVC 的設定。只寫與 _default.json 不同的項目，各項目的說明見 _default.json。",
+    "approvers 請填入可放行的 GitLab 帳號，例如 [\"帳號一\", \"帳號二\"]；維持空白時沿用 GitLab 變數 SCAN_APPROVERS。"
+  ], 
+  "exclude": [
+	"web.config",
+	"*/web.config"
+  ],
+  "approvers": [],
+  "quality_scan": true,
+  "quality_scan_branches": ["develop", "@tags"],
+  "ai_check": true,
+  "ai_check_branches": ["develop", "@tags"]
+}

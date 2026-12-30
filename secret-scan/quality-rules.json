@@ -1,0 +1,302 @@
+{
+  "version": "3.4",
+  "_readme": [
+    "代碼可維護性的固定規則，由 Run-SecretScan.ps1 交給 Scan-Secrets.ps1 執行（與機密掃描同一支程式、不同規則檔）。",
+    "範圍與機密掃描相同：上次通過的 commit 之後有異動的檔案，整個檔案都檢查（檔案裡原本就有的問題也算）。",
+    "severity 列在 block_severity 內（High、Critical）的規則命中就擋下 CI；其他（Medium）只警告、附在通知信。",
+    "規則欄位與 secret-scan-rules.json 相同（type、pattern、skip、context、keywords、ai_review…），另外可用：",
+    "new_site：true 表示只在新站台檢查。新站台的專案名單寫在 projects/_default.json 的 new_site_projects。",
+    "always：true 表示所有專案、所有分支都檢查，不受 quality_scan、quality_scan_branches 影響。",
+    "paths：只檢查符合這些萬用字元的檔案（相對 repo 根目錄，分隔用 /）；不寫＝所有檔案。skip_paths：不檢查這些檔案。",
+    "skip_if_file：運算式；檔案內容符合時，這條規則不檢查該檔案。",
+    "ai_review：true 表示命中會把前後幾行（不遮蔽）交給 AI 確認，AI 判定「確定是誤判」才清除；AI 沒回應或沒把握時維持擋下。準則在 quality-review-prompt.txt，新增 ai_review 規則時要在那裡補上判斷方式。",
+    "comment_line_pattern：符合這個運算式的行視為註解行，命中在註解行上的不算（規則寫 in_comments: true 的除外）。",
+    "skip 只套用在命名群組 (?<secret>...) 的值上，所以需要排除特定值的規則會用這個群組名稱（與機密無關）。",
+    "exclude：略過的路徑。Run-SecretScan 還會加上 secret-scan-rules.json 與專案設定檔的 exclude。",
+    "ignore_marker：該行出現此字串就略過。與機密掃描的 secret-scan:ignore 分開，避免為了消掉品質命中而連機密檢查一起略過。",
+    "fix_hint：擋下時印在 job log 的提示（請用英文，job log 不保證能顯示中文）。",
+    "新規則先用 Medium 試跑，確認誤判不多再改 High。派送前會檢查每條啟用規則的運算式。"
+  ],
+  "block_severity": [
+    "Critical",
+    "High"
+  ],
+  "ignore_marker": "code-quality:ignore",
+  "max_file_size_kb": 1024,
+  "comment_line_pattern": "^[ \\t]*(?://|/\\*|\\*|--|@\\*|<!--)",
+  "fix_hint": "fix the code as the rule description in quality-rules.json says. The whole file is checked, old code included.",
+  "exclude": [
+    ".git/*",
+    "packages/*",
+    "*/packages/*",
+    "node_modules/*",
+    "*/node_modules/*",
+    "bin/*",
+    "*/bin/*",
+    "obj/*",
+    "*/obj/*",
+    "*.min.js",
+    "*.min.css",
+    "*.map"
+  ],
+  "rules": [
+    {
+      "name": "Unc-Path",
+      "type": "regex",
+      "enabled": true,
+      "always": true,
+      "in_comments": true,
+      "severity": "High",
+      "description": "寫死的 UNC 網路路徑（\\\\server\\share）。屬於代碼品質，會擋部署；路徑應改放設定檔或資料庫",
+      "pattern": "[\"'`]\\\\{2,4}[A-Za-z0-9][\\w.-]+\\\\"
+    },
+    {
+      "name": "EmuSPUser-Legacy",
+      "type": "regex",
+      "enabled": true,
+      "always": true,
+      "in_comments": true,
+      "severity": "High",
+      "description": "已淘汰的提權寫法 EmuSPUserClass／EmuSPUser()，請改用 ImpersonateServiceHelper.EmulatorUser(() => { ... })",
+      "pattern": "(?i)(?<!class[ \\t])\\bEmuSPUserClass\\b|\\.EmuSPUser[ \\t]*\\("
+    },
+    {
+      "name": "Q-DBDao",
+      "type": "regex",
+      "enabled": true,
+      "new_site": true,
+      "severity": "Medium",
+      "paths": [
+        "*.cs"
+      ],
+      "skip_paths": [
+        "DBDao.cs",
+        "*/DBDao.cs"
+      ],
+      "description": "[新站台] 禁用 DBDao。資料存取請改用 Service（繼承 ApiBaseService）提供的 Query／Insert／Update／InsertOrUpdate 等方法",
+      "pattern": "(?<!\\w)DBDao(?!\\w)"
+    },
+    {
+      "name": "Q-CommonTool",
+      "type": "regex",
+      "enabled": true,
+      "new_site": true,
+      "severity": "Medium",
+      "paths": [
+        "*.cs",
+        "*.cshtml"
+      ],
+      "skip_paths": [
+        "CommonTool.cs",
+        "*/CommonTool.cs"
+      ],
+      "description": "[新站台] 禁用 CommonTool",
+      "pattern": "(?<!\\w)CommonTool(?!\\w)"
+    },
+    {
+      "name": "Q-ServiceBase",
+      "type": "regex",
+      "enabled": true,
+      "new_site": true,
+      "severity": "Medium",
+      "paths": [
+        "*/Areas/*/Services/*.cs"
+      ],
+      "description": "[新站台] 模組的 Service 必須繼承 ApiBaseService（或繼承它、名稱以 BaseService 結尾的模組基底類別）。直接繼承已過時的 BaseService、BaseServiceWithUser，或沒有繼承都算。partial class 不檢查",
+      "pattern": "(?m)^[ \\t]*(?:(?:public|internal|private|protected|sealed|abstract|static)[ \\t]+)*class[ \\t]+(?<secret>\\w+Service)\\b(?![^{]*?:[ \\t\\r\\n]*(?:\\w+\\.)*\\w+BaseService\\b)",
+      "skip": "^(?:ApiBaseService|BaseServiceWithUser|BaseService|CommonBaseService)$"
+    },
+    {
+      "name": "Q-ObsoleteCrudModel",
+      "type": "regex",
+      "enabled": true,
+      "new_site": true,
+      "severity": "Medium",
+      "paths": [
+        "*.cs"
+      ],
+      "skip_paths": [
+        "*/BaseClass/*"
+      ],
+      "description": "[新站台] 使用已宣告過時的 CRUDModel<T>（繼承或直接使用）。請改用 Service 內建的 Insert／Update／Merge／Delete",
+      "pattern": "(?<!\\w)CRUDModel[ \\t]*<"
+    },
+    {
+      "name": "Q-SqlInController",
+      "type": "regex",
+      "enabled": true,
+      "severity": "Medium",
+      "ai_review": true,
+      "paths": [
+        "*Controller.cs",
+        "*/Controllers/*.cs",
+        "*/ApiControllers/*.cs"
+      ],
+      "description": "Controller 內出現 SQL，或直接建立 SqlCommand／SqlConnection／SqlDataAdapter／CommandSetting。Controller 只處理 HTTP，SQL 與資料存取請移到 Service。命中會交給 AI 確認是不是誤判（例如字串只是畫面文字）",
+      "pattern": "(?im)(?:(?:\\$@|@\\$|\\$|@)?\\\"\\s*(?:SELECT(?:[ \\t]*\\r?$|\\b[^\\\"\\r\\n]*?\\bFROM\\b|[ \\t]+(?:TOP\\b|DISTINCT\\b|\\*|[\\w\\[\\].]+[ \\t]*(?:,|\\r?$)))|(?:INSERT[ \\t]+INTO|DELETE[ \\t]+FROM|TRUNCATE[ \\t]+TABLE|MERGE[ \\t]+INTO)\\b|UPDATE[ \\t]+[\\w\\[\\].#@]+[ \\t]+SET\\b|(?-i:EXEC|EXECUTE)[ \\t]+[\\w\\[\\].]+|(?-i:WITH)[ \\t]+\\w+[ \\t]+AS[ \\t]*\\()|\\bnew[ \\t]+(?:System\\.Data\\.SqlClient\\.)?(?:Sql(?:Command|DataAdapter|Connection)|CommandSetting)\\b)"
+    },
+    {
+      "name": "Q-SqlInterpolated",
+      "type": "regex",
+      "enabled": true,
+      "severity": "Medium",
+      "paths": [
+        "*.cs"
+      ],
+      "description": "SQL 內容用插值或組合字串帶入變數（$@\"...{id}...\"、string.Format 的 {0}、多行 SQL 裡的 {whereParam}）。這種寫法無法分辨值是資料還是語法，有被注入的風險。值請改用 SqlParameter 傳入；繼承 ApiBaseService 的 Service 請用 Query／Insert／Update 的參數介面。不檢查：緊接在 FROM／JOIN／INTO 後面的 {…}（資料表名稱、子查詢片段，本來就不能用參數），以及全大寫的常數名稱",
+      "pattern": "(?<![>\\]][ \\t])(?<![>\\]])(?<!\\bnew[ \\t])(?<!\\bnew)(?<!(?i:\\b(?:FROM|JOIN|INTO))[ \\t]*\\(?[ \\t]*)(?<secret>\\{[^{}\\r\\n]{1,120}?\\})",
+      "context": "(?i)(?:(?<![.\\w])(?:SELECT|FROM|WHERE|JOIN|LIKE|VALUES|INSERT[ \\t]+INTO|DELETE[ \\t]+FROM|UPDATE[ \\t]+[\\w\\[\\].]+[ \\t]+SET|ORDER[ \\t]+BY|GROUP[ \\t]+BY|NOT[ \\t]+IN)\\b|^[ \\t]*(?:AND|OR|SET|VALUES)[ \\t])",
+      "skip": "^\\{\\s*(?:new\\b|[A-Za-z_]\\w*\\s*=(?!=))|;|^\\{\\s*(?:[A-Z][A-Z0-9_]*|(?:[A-Za-z_]\\w*\\.)+[A-Z][A-Z0-9]*_[A-Z0-9_]*)\\s*\\}$",
+      "ai_review": true
+    },
+    {
+      "name": "Q-ObsoleteLogger",
+      "type": "regex",
+      "enabled": true,
+      "new_site": true,
+      "severity": "Medium",
+      "paths": [
+        "*/Areas/*/Services/*.cs"
+      ],
+      "description": "[新站台] Service 內使用已過時的 _logger（繼承自 BaseService）。繼承 ApiBaseService 的 Service 請改用 _log。檔案自己宣告了 _logger 的不算。先只警告；盤點後要擋下就把 severity 改成 High",
+      "pattern": "(?<!\\w)_logger\\b",
+      "skip_if_file": "\\b(?:I?Logger|ILog)\\s+_logger\\b"
+    },
+    {
+      "name": "Q-Email",
+      "type": "regex",
+      "enabled": true,
+      "severity": "Medium",
+      "paths": [
+        "*.cs",
+        "*.vb",
+        "*.cshtml",
+        "*.vbhtml",
+        "*.aspx",
+        "*.ascx",
+        "*.master",
+        "*.asmx",
+        "*.ashx",
+        "*.js",
+        "*.ts",
+        "*.vue",
+        "*.html",
+        "*.htm",
+        "*.sql",
+        "*.py"
+      ],
+      "description": "程式內寫死 email（同仁或客戶）。收件者請改放設定檔、資料庫或參數表",
+      "pattern": "(?<![\\w.%+-])(?<secret>[A-Za-z0-9][A-Za-z0-9._%+-]*@[A-Za-z0-9-]+(?:\\.[A-Za-z0-9-]+)*\\.[A-Za-z]{2,})(?![\\w-])",
+      "skip": "(?i)@(?:html|model|url|ajax|viewbag|viewdata|tempdata|request|response|session|server|item|section|helper|this|context|styles|scripts|render)\\.|@(?:[\\w-]+\\.)*(?:example|domain|sample|test)\\.(?:com|org|net)$|\\.(?:png|jpe?g|gif|svg|webp|ico|bmp|css|js|map)$"
+    },
+    {
+      "name": "Q-HostUrl",
+      "type": "regex",
+      "enabled": true,
+      "severity": "Medium",
+      "paths": [
+        "*.cs",
+        "*.vb",
+        "*.cshtml",
+        "*.vbhtml",
+        "*.aspx",
+        "*.ascx",
+        "*.master",
+        "*.asmx",
+        "*.ashx",
+        "*.js",
+        "*.ts",
+        "*.vue",
+        "*.html",
+        "*.htm",
+        "*.sql",
+        "*.py"
+      ],
+      "description": "網址寫死公司主機：IP、內網主機名（如 http://weberp:8000/）或公司網域（*.cht-pt.com.tw）。主機位址請改放設定檔或參數表",
+      "pattern": "(?i)\\b(?:https?|ftp|ldap|net\\.tcp)://(?<secret>(?:\\d{1,3}\\.){3}\\d{1,3}|(?:[\\w-]+\\.)+cht-pt\\.com\\.tw|[a-z][\\w-]*)(?=[:/\\\"'\\s?#<])",
+      "skip": "(?i)^(?:localhost|127\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}|0\\.0\\.0\\.0)$"
+    },
+    {
+      "name": "Q-PrivateIp",
+      "type": "regex",
+      "enabled": true,
+      "severity": "Medium",
+      "paths": [
+        "*.cs",
+        "*.vb",
+        "*.cshtml",
+        "*.vbhtml",
+        "*.aspx",
+        "*.ascx",
+        "*.master",
+        "*.asmx",
+        "*.ashx",
+        "*.js",
+        "*.ts",
+        "*.vue",
+        "*.html",
+        "*.htm",
+        "*.sql",
+        "*.py"
+      ],
+      "description": "寫死的內網 IP（10.x、172.16～31.x、192.168.x）。主機位址請改放設定檔",
+      "pattern": "(?<![\\w.])(?<secret>(?:10\\.\\d{1,3}|172\\.(?:1[6-9]|2\\d|3[01])|192\\.168)\\.\\d{1,3}\\.\\d{1,3})(?![\\w.])"
+    },
+    {
+      "name": "Q-DrivePath",
+      "type": "regex",
+      "enabled": true,
+      "severity": "Medium",
+      "paths": [
+        "*.cs",
+        "*.vb",
+        "*.cshtml",
+        "*.vbhtml",
+        "*.aspx",
+        "*.ascx",
+        "*.master",
+        "*.asmx",
+        "*.ashx",
+        "*.js",
+        "*.ts",
+        "*.vue",
+        "*.html",
+        "*.htm",
+        "*.sql",
+        "*.py"
+      ],
+      "description": "寫死的本機磁碟路徑（例如 \"D:\\Files\\...\"）。路徑請改放設定檔，或用 Server.MapPath／HostingEnvironment 取得",
+      "pattern": "[\\\"'`][A-Za-z]:(?:\\\\{1,2}|/)[\\w$.(-]"
+    },
+    {
+      "name": "Q-ServerName",
+      "type": "keyword_list",
+      "enabled": false,
+      "severity": "Medium",
+      "paths": [
+        "*.cs",
+        "*.vb",
+        "*.cshtml",
+        "*.vbhtml",
+        "*.aspx",
+        "*.ascx",
+        "*.master",
+        "*.asmx",
+        "*.ashx",
+        "*.js",
+        "*.ts",
+        "*.vue",
+        "*.html",
+        "*.htm",
+        "*.sql",
+        "*.py"
+      ],
+      "description": "寫死的公司主機名稱。把主機名稱填入 keywords 後把 enabled 改 true 即生效",
+      "match_whole_word": true,
+      "keywords": [
+        "EXAMPLE-DB01",
+        "example.internal"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,1051 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CI 預掃</title>
+<style>
+  :root {
+    --bg: #f4f6f9; --card: #ffffff; --line: #dde3ea; --text: #1f2933; --muted: #64707d;
+    --accent: #1f6feb; --accent-weak: #e8f0fe;
+    --ok: #1a7f37; --ok-bg: #e6f4ea; --bad: #c62828; --bad-bg: #fdecea;
+    --warn: #9a6700; --warn-bg: #fff4d6; --skip: #6b7785; --skip-bg: #eef1f4;
+    --mono: Consolas, "Cascadia Mono", "Courier New", monospace;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 14px/1.6 "Microsoft JhengHei", "PingFang TC", "Segoe UI", sans-serif; }
+  header { background: #12263f; color: #fff; padding: 14px 24px; display: flex; align-items: baseline; gap: 18px; flex-wrap: wrap; }
+  header h1 { margin: 0; font-size: 20px; letter-spacing: 1px; }
+  header .meta { font-size: 13px; color: #c7d3e3; display: flex; gap: 16px; flex-wrap: wrap; }
+  header .meta b { color: #fff; font-weight: normal; }
+  main { max-width: 1180px; margin: 0 auto; padding: 20px 24px 60px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 18px 20px; margin-bottom: 16px; }
+  .card h2 { margin: 0 0 12px; font-size: 16px; }
+  .hint { color: var(--muted); font-size: 13px; }
+  .alert { border-radius: 6px; padding: 10px 14px; margin-bottom: 14px; font-size: 13px; }
+  .alert.bad { background: var(--bad-bg); color: var(--bad); }
+  .alert.warn { background: var(--warn-bg); color: var(--warn); }
+  .tabs { display: flex; gap: 8px; margin-bottom: 14px; flex-wrap: wrap; }
+  .tab { border: 1px solid var(--line); background: #fff; border-radius: 20px; padding: 6px 16px; cursor: pointer; font: inherit; color: var(--text); }
+  .tab.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .row { display: flex; gap: 10px; align-items: center; margin-bottom: 10px; flex-wrap: wrap; }
+  .row > label.lbl { width: 110px; flex: none; color: var(--muted); }
+  input[type=text], textarea { font: inherit; border: 1px solid #c5cdd6; border-radius: 6px; padding: 7px 10px; background: #fff; }
+  input[type=text]:focus, textarea:focus { outline: 2px solid var(--accent-weak); border-color: var(--accent); }
+  .grow { flex: 1; min-width: 260px; }
+  textarea { width: 100%; min-height: 110px; font-family: var(--mono); font-size: 13px; }
+  .btn { font: inherit; border: 1px solid #c5cdd6; background: #fff; border-radius: 6px; padding: 7px 14px; cursor: pointer; }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; padding: 9px 26px; font-size: 15px; }
+  .btn:disabled { opacity: .55; cursor: default; }
+  .btn.small { padding: 2px 8px; font-size: 12px; }
+  .mode { display: none; }
+  .mode.on { display: block; }
+  details.adv summary { cursor: pointer; color: var(--muted); font-size: 13px; margin: 4px 0 8px; }
+  .uplist { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 13px; }
+  .uplist td { border-top: 1px solid var(--line); padding: 4px 6px; }
+  .uplist input { width: 100%; font-family: var(--mono); font-size: 12px; padding: 3px 6px; }
+  .actions { display: flex; align-items: center; gap: 16px; }
+
+  .banner { border-radius: 8px; padding: 16px 20px; margin-bottom: 16px; }
+  .banner h2 { margin: 0 0 4px; font-size: 20px; }
+  .banner.pass { background: var(--ok-bg); color: var(--ok); border: 1px solid #b7dfc3; }
+  .banner.blocked { background: var(--bad-bg); color: var(--bad); border: 1px solid #f3c1bd; }
+  .banner.maybe { background: var(--warn-bg); color: var(--warn); border: 1px solid #f0d58c; }
+  .banner.error { background: var(--skip-bg); color: #3c4652; border: 1px solid var(--line); }
+  .banner p { margin: 2px 0; color: var(--text); }
+
+  .pipe { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; margin-bottom: 16px; }
+  .step { background: var(--card); border: 1px solid var(--line); border-top: 4px solid var(--skip); border-radius: 8px; padding: 10px 12px; position: relative; }
+  .step .t { font-weight: bold; margin-bottom: 4px; }
+  .step .s { display: inline-block; font-size: 12px; border-radius: 10px; padding: 1px 10px; margin-bottom: 4px; }
+  .step .d { font-size: 12px; color: var(--muted); word-break: break-word; }
+  .st-pass { border-top-color: var(--ok); } .st-pass .s { background: var(--ok-bg); color: var(--ok); }
+  .st-block { border-top-color: var(--bad); } .st-block .s { background: var(--bad-bg); color: var(--bad); }
+  .st-warn { border-top-color: #d4a72c; } .st-warn .s { background: var(--warn-bg); color: var(--warn); }
+  .st-skip .s { background: var(--skip-bg); color: var(--skip); }
+  .st-error { border-top-color: #8250df; } .st-error .s { background: #f3eefe; color: #6639ba; }
+
+  table.fd { width: 100%; border-collapse: collapse; font-size: 13px; }
+  table.fd th { text-align: left; color: var(--muted); font-weight: normal; border-bottom: 1px solid var(--line); padding: 6px 8px; }
+  table.fd td { border-bottom: 1px solid #edf0f3; padding: 6px 8px; vertical-align: top; }
+  table.fd tr.file td { background: #f7f9fb; font-family: var(--mono); font-weight: bold; padding-top: 10px; }
+  table.fd tr.hit { cursor: pointer; }
+  table.fd tr.hit:hover td { background: #fafcff; }
+  .ln { font-family: var(--mono); color: var(--muted); white-space: nowrap; }
+  .rule { font-family: var(--mono); white-space: nowrap; }
+  .tag { display: inline-block; font-size: 12px; border-radius: 4px; padding: 0 6px; white-space: nowrap; }
+  .tag.secret { background: #fde7f3; color: #a3195b; }
+  .tag.quality { background: #e8f0fe; color: #1f4fa8; }
+  .tag.aichk { background: #efe6fd; color: #5b2ea6; }
+  .note { font-size: 12px; color: #3c4652; margin-top: 2px; }
+  .ai { font-size: 12px; }
+  .ai.cleared { color: var(--ok); } .ai.kept { color: var(--bad); } .ai.pending { color: var(--warn); } .ai.none { color: var(--muted); }
+  pre.snip { margin: 6px 0 2px; background: #0f1b2a; color: #d6e2f0; border-radius: 6px; padding: 8px 10px; font: 12px/1.5 var(--mono); overflow-x: auto; white-space: pre; }
+  pre.snip .hl { background: #4a2a12; color: #ffd8a8; display: inline-block; min-width: 100%; }
+  code.line { font-family: var(--mono); font-size: 12px; color: #3c4652; background: #f3f5f7; padding: 1px 6px; border-radius: 4px; word-break: break-all; }
+  pre.log { background: #0f1b2a; color: #cfe0f3; border-radius: 6px; padding: 10px 12px; font: 12px/1.5 var(--mono); max-height: 420px; overflow: auto; white-space: pre-wrap; word-break: break-all; }
+  .spin { display: inline-block; width: 14px; height: 14px; border: 2px solid #c5d6f5; border-top-color: var(--accent); border-radius: 50%; animation: sp 0.8s linear infinite; vertical-align: -2px; margin-right: 6px; }
+  @keyframes sp { to { transform: rotate(360deg); } }
+  .kv { display: grid; grid-template-columns: 120px 1fr; gap: 4px 12px; font-size: 13px; }
+  .kv div:nth-child(odd) { color: var(--muted); }
+  .files { font-family: var(--mono); font-size: 12px; max-height: 240px; overflow: auto; background: #f7f9fb; border-radius: 6px; padding: 8px 10px; }
+  a.vs { font-size: 12px; white-space: nowrap; }
+  .empty { color: var(--muted); padding: 8px 0; }
+  .export { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .export .ok { color: var(--ok); font-size: 13px; }
+  .fx { border-top: 1px solid var(--line); padding: 10px 0; }
+  .fx:first-of-type { border-top: none; }
+  .fxhead { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .fxname { font-family: var(--mono); font-weight: bold; word-break: break-all; }
+  .fxsum { margin: 8px 0 4px; font-size: 13px; }
+  .fxbtns { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin: 6px 0; }
+  .fxbtns .ok { color: var(--ok); font-size: 13px; }
+  details.fxd { margin-top: 6px; }
+  details.fxd > summary { cursor: pointer; font-size: 13px; }
+  .hunk { margin-top: 8px; }
+  .hunk .hh { font-size: 13px; }
+  pre.diff { margin: 4px 0 6px; background: #0f1b2a; color: #d6e2f0; border-radius: 6px; padding: 8px 10px; font: 12px/1.5 var(--mono); overflow-x: auto; white-space: pre; }
+  pre.diff .del { background: #4a1d22; color: #ffd7d9; display: inline-block; min-width: 100%; }
+  pre.diff .add { background: #123d24; color: #c8f5d6; display: inline-block; min-width: 100%; }
+  table.fxt { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 6px; }
+  table.fxt td { border-bottom: 1px solid #edf0f3; padding: 4px 8px; vertical-align: top; }
+  @media (max-width: 1000px) { .pipe { grid-template-columns: repeat(3, 1fr); } }
+  @media (max-width: 860px) { .pipe { grid-template-columns: 1fr 1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>CI 預掃</h1>
+  <div class="meta">
+    <span>規則版本：<b id="mTools">讀取中…</b></span>
+    <span>AI 確認：<b id="mKey">—</b></span>
+    <span>使用者：<b id="mUser">—</b></span>
+  </div>
+</header>
+
+<main>
+  <div id="infoAlert"></div>
+
+  <div class="card">
+    <h2>1. 要檢查哪些檔案</h2>
+    <div class="tabs">
+      <button class="tab on" data-mode="changes">這次 push 會帶上去的檔案</button>
+      <button class="tab" data-mode="paths">指定檔案或資料夾</button>
+      <button class="tab" data-mode="upload">上傳檔案</button>
+    </div>
+
+    <div class="row" id="repoRow">
+      <label class="lbl" for="repo">專案資料夾</label>
+      <input type="text" id="repo" class="grow" placeholder="例如 D:\vsProject\ERP_MVC（repo 裡任一層都可以）">
+      <button class="btn" type="button" onclick="pickRepo()">選擇資料夾…</button>
+    </div>
+
+    <div class="mode on" id="mode-changes">
+      <div class="hint">找出「比對起點」到目前工作目錄之間新增、修改、改名的檔案（含還沒 commit 的修改），整個檔案都檢查，和 CI 相同。</div>
+      <div class="row" style="margin-top:8px">
+        <label><input type="checkbox" id="untracked" checked> 包含還沒加入版控的新檔案</label>
+      </div>
+      <details class="adv">
+        <summary>進階：指定比對起點</summary>
+        <div class="row">
+          <label class="lbl" for="base">比對起點</label>
+          <input type="text" id="base" style="width:260px" placeholder="空白＝自動">
+          <span class="hint">例如 origin/develop、commit 編號。空白時：分支已 push 過就比 origin/同名分支；新分支比最接近的遠端分支（與 CI 第一次 push 相同）。</span>
+        </div>
+      </details>
+    </div>
+
+    <div class="mode" id="mode-paths">
+      <div class="row">
+        <button class="btn" type="button" onclick="pickPaths('files')">選擇檔案…</button>
+        <button class="btn" type="button" onclick="pickPaths('folder')">選擇資料夾…</button>
+        <button class="btn" type="button" onclick="$('paths').value = ''">清空</button>
+        <span class="hint">選好的會加到下面清單；也可以直接貼上完整路徑，一行一個，有沒有雙引號都可以。</span>
+      </div>
+      <textarea id="paths" placeholder="D:\vsProject\ERP_MVC\ERP_MVC\Areas\SA\Services\SA0BPService.cs&#10;D:\vsProject\ERP_MVC\ERP_MVC\Areas\SA\Controllers"></textarea>
+      <div class="hint">資料夾會檢查裡面所有檔案。專案（git repo）由路徑自動判斷，清單裡的路徑要在同一個專案內。</div>
+    </div>
+
+    <div class="mode" id="mode-upload">
+      <div class="hint">部分規則依路徑判斷（例如 <code>*/Areas/*/Services/*.cs</code>、<code>*/Controllers/*.cs</code>），請讓每個檔案的路徑和 repo 裡一樣，從 repo 根目錄算起，例如 <code>ERP_MVC/Areas/SA/Services/SA0BPService.cs</code>。</div>
+      <div class="row" style="margin-top:8px">
+        <label class="lbl" for="prefix">前置路徑</label>
+        <input type="text" id="prefix" style="width:320px" placeholder="例如 ERP_MVC/Areas/SA/Services">
+        <span class="hint">加入檔案時接在前面；之後也可以逐筆修改。</span>
+      </div>
+      <div class="row">
+        <label class="btn">選擇檔案<input type="file" id="pickFiles" multiple hidden></label>
+        <label class="btn">選擇資料夾<input type="file" id="pickDir" webkitdirectory hidden></label>
+        <button class="btn" id="clearUp" type="button">清空</button>
+        <span class="hint" id="upCount"></span>
+      </div>
+      <table class="uplist" id="upList"></table>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>2. 專案與 AI</h2>
+    <div class="row">
+      <label class="lbl" for="project">專案</label>
+      <input type="text" id="project" list="projList" style="width:260px" placeholder="空白＝依 git 的 origin 判斷">
+      <datalist id="projList"></datalist>
+      <span class="hint">決定專案設定（排除路徑）與是否套用新站台規則。上傳檔案時請填。</span>
+    </div>
+    <div class="row">
+      <label class="lbl">AI 確認</label>
+      <label><input type="checkbox" id="useAi" checked> 和 CI 一樣，把可送審的命中交給 AI 確認是否誤判</label>
+    </div>
+    <div class="hint" id="aiHint"></div>
+    <div class="row" style="margin-top:10px">
+      <label class="lbl">AI 規範檢查</label>
+      <label><input type="checkbox" id="useAiCheck"> 加跑第 ⑤ 關：把程式檔整個交給 AI 依規範檢查（較慢，預設不跑）</label>
+    </div>
+    <div class="hint" id="aiCheckHint"></div>
+  </div>
+
+  <div class="actions">
+    <button class="btn primary" id="go">開始預掃</button>
+    <span id="runState" class="hint"></span>
+  </div>
+
+  <div id="out" style="margin-top:20px"></div>
+
+  <div class="card" id="logCard" style="display:none">
+    <details id="logBox">
+      <summary style="cursor:pointer"><b>執行紀錄</b> <span class="hint">（掃描程式的原始輸出）</span></summary>
+      <pre class="log" id="log"></pre>
+    </details>
+  </div>
+</main>
+
+<script>
+"use strict";
+const TOKEN = "__PRESCAN_TOKEN__";
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+let mode = "changes";
+let info = null;
+let uploads = [];          // { file, path }
+let polling = null;
+let lastResult = null;   // the result shown now, for copy / download
+let runNote = "";        // shown beside the running time while a scan with the AI check runs
+let jobId = "";          // the pre-scan whose result is shown (the fix button works on its files)
+let fixFiles = [];       // { file, block, warn } per file of the fix card
+let fixResults = {};     // file index -> { fix, r }
+let fixGen = 0;          // bumped on every new result, so that polls of an older result stop
+
+function api(method, url, body, raw) {
+  const opt = { method, headers: { "X-PreScan-Token": TOKEN } };
+  if (body !== undefined) {
+    if (raw) { opt.body = body; }
+    else { opt.body = JSON.stringify(body); opt.headers["Content-Type"] = "application/json"; }
+  }
+  return fetch(url, opt).then(async (r) => {
+    const t = await r.text();
+    let j = null;
+    try { j = JSON.parse(t); } catch (e) { j = { error: t }; }
+    if (!r.ok) throw new Error((j && j.error) || ("HTTP " + r.status));
+    return j;
+  });
+}
+
+// ---------------------------------------------------------------- saved form values
+function load() {
+  try {
+    const s = JSON.parse(localStorage.getItem("prescan.form") || "{}");
+    if (s.repo) $("repo").value = s.repo;
+    if (s.paths) $("paths").value = s.paths;
+    if (s.project) $("project").value = s.project;
+    if (s.prefix) $("prefix").value = s.prefix;
+    if (s.mode) setMode(s.mode);
+    if (s.untracked === false) $("untracked").checked = false;
+  } catch (e) { }
+}
+function save() {
+  try {
+    localStorage.setItem("prescan.form", JSON.stringify({
+      repo: $("repo").value, paths: $("paths").value, project: $("project").value,
+      prefix: $("prefix").value, mode, untracked: $("untracked").checked
+    }));
+  } catch (e) { }
+}
+
+function setMode(m) {
+  mode = m;
+  document.querySelectorAll(".tab").forEach((b) => b.classList.toggle("on", b.dataset.mode === m));
+  document.querySelectorAll(".mode").forEach((d) => d.classList.toggle("on", d.id === "mode-" + m));
+  $("repoRow").style.display = m === "changes" ? "" : "none";
+}
+document.querySelectorAll(".tab").forEach((b) => b.addEventListener("click", () => setMode(b.dataset.mode)));
+
+// ---------------------------------------------------------------- uploads
+function joinPath(prefix, p) {
+  const a = (prefix || "").replace(/\\/g, "/").replace(/^\/+|\/+$/g, "");
+  const b = (p || "").replace(/\\/g, "/").replace(/^\/+/, "");
+  return a ? a + "/" + b : b;
+}
+function addFiles(list) {
+  const prefix = $("prefix").value.trim();
+  for (const f of list) {
+    const rel = f.webkitRelativePath || f.name;
+    uploads.push({ file: f, path: joinPath(prefix, rel) });
+  }
+  renderUploads();
+}
+function renderUploads() {
+  const big = uploads.filter((u) => u.file.size > 10 * 1024 * 1024).length;
+  $("upCount").textContent = uploads.length ? ("共 " + uploads.length + " 個檔案" + (big ? "，其中 " + big + " 個超過 10 MB 會略過" : "")) : "";
+  $("upList").innerHTML = uploads.map((u, i) =>
+    '<tr><td style="width:70%"><input type="text" data-i="' + i + '" value="' + esc(u.path) + '"></td>' +
+    '<td class="hint">' + Math.max(1, Math.round(u.file.size / 1024)) + ' KB</td>' +
+    '<td><button class="btn small" data-del="' + i + '" type="button">移除</button></td></tr>').join("");
+}
+$("pickFiles").addEventListener("change", (e) => { addFiles(e.target.files); e.target.value = ""; });
+$("pickDir").addEventListener("change", (e) => { addFiles(e.target.files); e.target.value = ""; });
+$("clearUp").addEventListener("click", () => { uploads = []; renderUploads(); });
+$("upList").addEventListener("input", (e) => { if (e.target.dataset.i) uploads[+e.target.dataset.i].path = e.target.value; });
+$("upList").addEventListener("click", (e) => { if (e.target.dataset.del) { uploads.splice(+e.target.dataset.del, 1); renderUploads(); } });
+
+// ---------------------------------------------------------------- page info
+function loadInfo() {
+  api("GET", "/api/info").then((j) => {
+    info = j;
+    $("mTools").textContent = j.tools_found ? j.tools_label : "找不到";
+    $("mUser").textContent = j.user || "—";
+    const keyText = { env: "使用你的環境變數金鑰", settings: "使用共用設定檔的金鑰", "": "沒有金鑰" }[j.key_source || ""];
+    $("mKey").textContent = j.ai_review ? keyText : "共用設定已關閉";
+    $("projList").innerHTML = (j.projects || []).map((p) => '<option value="' + esc(p) + '">').join("");
+    let alerts = "";
+    if (!j.tools_found) {
+      alerts += '<div class="alert bad">找不到 ci-tools 的規則與掃描程式，無法預掃。請管理者檢查共用資料夾的 prescan-settings.json（tools_sources）。已嘗試：' +
+        esc((j.tools_tried || []).join("、") || "（沒有設定任何來源）") + '</div>';
+    }
+    if (j.settings_error) alerts += '<div class="alert warn">共用設定檔：' + esc(j.settings_error) + '</div>';
+    $("infoAlert").innerHTML = alerts;
+    const aiOk = j.ai_review && j.key_source;
+    $("useAi").disabled = !aiOk;
+    $("useAi").checked = !!aiOk;
+    $("aiHint").textContent = aiOk
+      ? "AI 只會清除「確定是誤判」的項目；沒把握或呼叫失敗時維持擋下（與 CI 相同）。"
+      : "目前無法呼叫 AI：結果只看規則，標「CI 會送 AI」的項目在 CI 有機會被判定為誤判而清除。";
+    // stage 5 is never ticked for the user: it is slow and adds load to the Agent
+    const chkWhy = !j.ai_check_found ? "這個 ci-tools 版本沒有 AI 規範檢查，無法勾選。"
+      : (!j.ai_review || j.ai_check === false) ? "共用設定已關閉 AI 規範檢查，無法勾選。"
+      : !j.key_source ? "沒有 Agent 金鑰，無法執行 AI 規範檢查。" : "";
+    $("useAiCheck").disabled = !!chkWhy;
+    $("useAiCheck").checked = false;
+    $("aiCheckHint").textContent = chkWhy ||
+      ("勾選後多花數分鐘：實測約每一萬行 6 分鐘，時間到還沒檢查的部分列為「沒檢查到」。" +
+       (j.ai_check_max_lines > 0 ? "範圍內的程式檔超過 " + j.ai_check_max_lines + " 行時不執行。" : "") +
+       "檔案以原文送給內部 Agent，機密規則沒通過時不送。不勾選時 ①～④ 照常執行。");
+  }).catch((e) => {
+    $("infoAlert").innerHTML = '<div class="alert bad">無法連到預掃程式：' + esc(e.message) + '。請確認啟動視窗還開著，或重新執行 PreScan.cmd。</div>';
+  });
+}
+
+// ---------------------------------------------------------------- run
+$("go").addEventListener("click", start);
+
+async function start() {
+  save();
+  const req = { mode, repo: $("repo").value.trim(), base: $("base").value.trim(), include_untracked: $("untracked").checked,
+                paths: parsePaths($("paths").value),
+                project: $("project").value.trim(), ai: $("useAi").checked,
+                ai_check: $("useAiCheck").checked && !$("useAiCheck").disabled };
+  if (mode === "changes" && !req.repo) { alert("請填或選擇專案資料夾"); return; }
+  if (mode === "paths" && !req.paths.length) { alert("請選擇或貼上要檢查的檔案或資料夾"); return; }
+  const relative = mode === "paths" ? req.paths.filter((p) => !isFullPath(p)) : [];
+  if (relative.length) { alert("請用完整路徑（例如 D:\\...），可以用「選擇檔案」「選擇資料夾」，或在檔案總管按右鍵「複製為路徑」：\n" + relative.join("\n")); return; }
+  const ups = uploads.filter((u) => u.file.size <= 10 * 1024 * 1024);
+  if (mode === "upload" && !ups.length) { alert("請先選擇要上傳的檔案"); return; }
+  if (mode === "upload" && !req.project && !confirm("沒有指定專案：只會套用預設設定，新站台規則不會檢查。要繼續嗎？")) return;
+
+  $("go").disabled = true;
+  $("out").innerHTML = "";
+  $("log").textContent = "";
+  $("logCard").style.display = "";
+  try {
+    setState("準備中…", true);
+    const job = await api("POST", "/api/job/new", req);
+    jobId = job.id;
+    if (mode === "upload") {
+      for (let i = 0; i < ups.length; i++) {
+        setState("上傳中 " + (i + 1) + " / " + ups.length, true);
+        await api("POST", "/api/job/upload?id=" + job.id + "&path=" + encodeURIComponent(ups[i].path), ups[i].file, true);
+      }
+    }
+    await api("POST", "/api/job/start?id=" + job.id);
+    runNote = req.ai_check ? "（含 ⑤ AI 規範檢查，需要數分鐘；進度見下方執行紀錄）" : "";
+    setState(req.ai_check ? "掃描中…" + runNote : "掃描中…（AI 確認每次約數秒到一分鐘）", true);
+    poll(job.id);
+  } catch (e) {
+    setState("", false);
+    $("go").disabled = false;
+    $("out").innerHTML = '<div class="banner error"><h2>無法開始</h2><p>' + esc(e.message) + '</p></div>';
+  }
+}
+
+function setState(text, busy) {
+  $("runState").innerHTML = (busy ? '<span class="spin"></span>' : "") + esc(text);
+}
+
+function poll(id) {
+  const t0 = Date.now();
+  const tick = () => {
+    api("GET", "/api/job/status?id=" + id).then((j) => {
+      const box = $("log");
+      const atEnd = box.scrollTop + box.clientHeight >= box.scrollHeight - 20;
+      box.textContent = j.log || "";
+      if (atEnd) box.scrollTop = box.scrollHeight;
+      if (j.done) {
+        setState("完成，" + Math.round((Date.now() - t0) / 1000) + " 秒", false);
+        $("go").disabled = false;
+        render(j.result || { verdict: "error", error: "沒有結果" });
+      } else {
+        setState("掃描中… " + Math.round((Date.now() - t0) / 1000) + " 秒" + runNote, true);
+        polling = setTimeout(tick, 1000);
+      }
+    }).catch((e) => {
+      setState("", false);
+      $("go").disabled = false;
+      $("out").innerHTML = '<div class="banner error"><h2>連線中斷</h2><p>' + esc(e.message) + '。請確認啟動視窗還開著。</p></div>';
+    });
+  };
+  tick();
+}
+
+// ---------------------------------------------------------------- texts
+const STAGE_TITLE = { secret_rules: "① 機密規則", secret_ai: "② 機密 AI 複審", quality_rules: "③ 品質規則", quality_ai: "④ 品質 AI 確認", ai_check: "⑤ AI 規範檢查" };
+const WHERE = { secret: "機密規則", quality: "品質規則", ai: "AI 規範檢查" };
+const GROUP = { secret: "機密", quality: "品質", ai: "AI 規範" };
+const SKIP_REASON = {
+  no_files: "沒有要檢查的檔案", off_project: "專案設定關閉了這一關", off_branch: "CI 在這個分支不跑這一關（quality_scan_branches）",
+  no_rules_file: "這個 ci-tools 版本沒有品質規則",
+  no_rule_applies: "沒有適用這個專案的規則", prep_failed: "規則準備失敗（CI 也會略過，不擋）", secret_error: "機密掃描失敗，未執行"
+};
+const VERDICT = { violation: "違規", secret: "機密", false_positive: "誤判", uncertain: "不確定" };
+const CONF = { high: "高", medium: "中", low: "低" };
+const ERRORS = {
+  no_tools: "找不到 ci-tools 的規則與掃描程式。", repo_not_found: "找不到專案資料夾。", not_git: "這個資料夾不是 git 專案（或電腦沒有安裝 git）。",
+  bad_base: "找不到指定的比對起點。", no_paths: "清單裡的路徑都不存在（需要完整路徑）。", no_base: "判斷不出比對起點（本機沒有 origin 的分支）。請在進階欄位指定，例如 origin/develop。",
+  too_many_files: "檔案超過 20000 個，請改選較小的資料夾。", process_ended: "預掃程式意外結束。", secret_scan_failed: "機密掃描程式執行失敗；在 CI 這樣也會讓 job 失敗。"
+};
+
+function aiSkipText(d) {
+  if (/exceed the limit/.test(d)) return "可送審的筆數超過上限，CI 也不會送 AI";
+  if (/ERP_AGENT_API_KEY/.test(d)) return "沒有 Agent 金鑰";
+  if (/no finding comes from a rule/.test(d)) return "擋下的規則都不開放 AI 判定";
+  return d;
+}
+
+// stage 5: run only when ticked; "ci" tells whether CI runs it for this project and branch
+const CHK_REASON = {
+  no_files: "沒有要檢查的檔案", not_asked: "沒有勾選", off_admin: "共用設定已關閉（ai_check）", ai_off: "共用設定已關閉所有 AI 呼叫（ai_review）",
+  no_script: "這個 ci-tools 版本沒有 AI 規範檢查", no_key: "沒有 Agent 金鑰",
+  secret_blocked: "機密規則沒有通過；檔案是以原文送出，CI 這時也不送", no_source: "範圍內沒有這一關會看的程式檔"
+};
+const CHK_CI = {
+  yes: "CI 在這個專案／分支也會跑這一關", off_project: "CI 目前不對這個專案跑這一關",
+  off_branch: "CI 目前不對這個分支跑這一關", unknown: "不知道分支，CI 跑不跑這一關要看分支設定"
+};
+// the texts of stage 5, for the page and for the exported report: { cls, label, det, ci }
+function aiCheckText(st) {
+  const s = st.status;
+  let cls = "st-skip", label = "未執行", det = "";
+  if (s === "pass" || s === "warn" || s === "block") {
+    cls = "st-" + s;
+    label = s === "block" ? "擋下 " + st.blocks + " 筆" : s === "warn" ? "通過（有警告）" : "通過";
+    if (s !== "block" && st.not_checked > 0) { cls = "st-warn"; label += "，部分沒檢查到"; }
+    det = "檢查 " + st.files + " 個程式檔、" + st.lines + " 行" + (st.seconds ? "，" + st.seconds + " 秒" : "") +
+          (st.warns ? "，警告 " + st.warns + " 筆" : "") +
+          (st.calls ? "；" + st.calls + " 次呼叫" + (st.not_checked ? "中 " + st.not_checked + " 次沒有回應" : "都有回應") : "") +
+          (st.left_out ? "；另有 " + st.left_out + " 筆和固定規則報在同一行，不重複列出" : "") +
+          (st.demoted ? "；其中 " + st.demoted + " 筆的類別設為擋下，因 CI 不跑這一關而列為警告" : "");
+  } else if (s === "no_answer") {
+    cls = "st-error"; label = "沒有檢查到"; det = "Agent 都沒有回應（" + st.calls + " 次呼叫）；CI 遇到時不擋";
+  } else if (s === "error") {
+    cls = "st-error"; label = "執行失敗"; det = (st.detail || "") + "（CI 遇到時略過，不擋）";
+  } else if (s === "skipped") {
+    label = "略過"; det = aiSkipText(st.detail || "");
+  } else {
+    if (st.reason === "not_asked") label = "未勾選";
+    det = st.reason === "too_large" ? "範圍太大：" + st.lines + " 行，上限 " + st.max_lines + " 行，請縮小範圍"
+        : st.reason === "not_asked" ? "" : (CHK_REASON[st.reason] || st.reason || "");
+  }
+  const ci = st.reason === "no_files" ? "" : (CHK_CI[st.ci] || "");
+  return { cls, label, det, ci };
+}
+function aiCheckView(st) {
+  const t = aiCheckText(st);
+  return '<div class="step ' + t.cls + '"><div class="t">' + STAGE_TITLE[st.id] + '</div><span class="s">' + esc(t.label) + '</span><div class="d">' +
+         esc(t.det) + (t.det && t.ci ? "<br>" : "") + esc(t.ci) + '</div></div>';
+}
+
+function stageView(st) {
+  if (st.id === "ai_check") return aiCheckView(st);
+  const isAi = st.id.endsWith("_ai");
+  let cls = "st-skip", label = "未執行", det = "";
+  if (!isAi) {
+    if (st.status === "pass") { cls = "st-pass"; label = "通過"; }
+    else if (st.status === "warn") { cls = "st-warn"; label = "通過（有警告）"; }
+    else if (st.status === "block") { cls = "st-block"; label = "擋下 " + st.blocks + " 筆"; }
+    else if (st.status === "error") { cls = "st-error"; label = "執行失敗"; det = st.detail; }
+    else { det = SKIP_REASON[st.reason] || st.reason || ""; }
+    if (st.status === "pass" || st.status === "warn" || st.status === "block") {
+      det = "檢查 " + (st.scanned >= 0 ? st.scanned : "?") + " 個檔案" + (st.warns ? "，警告 " + st.warns + " 筆" : "");
+    }
+  } else {
+    const s = st.status;
+    if (s === "not_needed") { label = "不需要"; det = "上一關沒有擋下"; }
+    else if (s === "no_reviewable") { label = "不送審"; det = "擋下的規則都不開放 AI 判定"; }
+    else if (s === "done") {
+      const left = st.reviewable - st.cleared;
+      cls = left > 0 ? "st-block" : "st-pass";
+      label = "清除 " + st.cleared + " / " + st.reviewable + " 筆";
+      det = (st.http ? "HTTP " + st.http : "") + (st.trace ? "，" + st.trace : "");
+    }
+    else if (s === "off") { cls = "st-warn"; label = "未執行"; det = "已取消勾選 AI 確認；CI 會送 AI（" + st.reviewable + " 筆）"; }
+    else if (s === "no_key") { cls = "st-warn"; label = "未執行"; det = "沒有 Agent 金鑰；CI 會送 AI（" + st.reviewable + " 筆）"; }
+    else if (s === "skipped") { label = "略過"; det = aiSkipText(st.detail); }
+    else if (s === "failed") { cls = "st-error"; label = "呼叫失敗"; det = st.detail + "（CI 遇到時維持擋下）"; }
+    else if (s === "secret_blocked") { label = "CI 不送"; det = "機密規則仍擋下時，CI 不送品質 AI 確認"; }
+    else if (s === "off_project") { label = "CI 不送"; det = "專案設定關閉（quality_ai_review）"; }
+    else if (s === "no_prompt") { label = "CI 不送"; det = "這個 ci-tools 版本沒有品質確認準則"; }
+    else { det = SKIP_REASON[st.reason] || st.reason || ""; }
+  }
+  return '<div class="step ' + cls + '"><div class="t">' + STAGE_TITLE[st.id] + '</div><span class="s">' + esc(label) + '</span><div class="d">' + esc(det) + '</div></div>';
+}
+
+function aiCell(f) {
+  const s = f.ai_state;
+  const v = f.ai_verdict ? (VERDICT[f.ai_verdict] || f.ai_verdict) + "／信心" + (CONF[f.ai_confidence] || f.ai_confidence) : "";
+  if (s === "cleared") return '<span class="ai cleared">AI：誤判，已清除' + (f.ai_reason ? "<br>" + esc(f.ai_reason) : "") + '</span>';
+  if (s === "kept") return '<span class="ai kept">AI：' + esc(v) + (f.ai_reason ? "<br>" + esc(f.ai_reason) : "") + '</span>';
+  if (s === "no_answer") return '<span class="ai pending">AI 沒有有效回覆，維持擋下</span>';
+  if (s === "pending_off" || s === "pending_no_key") return '<span class="ai pending">未送 AI；CI 會送，可能被清除</span>';
+  if (s === "pending_failed") return '<span class="ai pending">AI 呼叫失敗，維持擋下</span>';
+  if (s === "pending_skipped") return '<span class="ai none">超過送審上限，CI 也不送</span>';
+  if (s === "pending_secret_blocked") return '<span class="ai none">機密未通過，CI 不送 AI</span>';
+  if (s === "pending_off_project" || s === "pending_no_prompt") return '<span class="ai none">CI 不送 AI</span>';
+  if (s === "not_reviewable") return '<span class="ai none">規則不開放 AI 判定</span>';
+  return '<span class="ai none">—</span>';
+}
+
+function snippetHtml(f) {
+  if (!f.snippet) return f.text ? '<code class="line">' + esc(f.text) + '</code>' : "";
+  return '<pre class="snip">' + f.snippet.split("\n").map((l) => {
+    const m = /^(\d+): /.exec(l);
+    const isHit = m && +m[1] === f.line;
+    return isHit ? '<span class="hl">' + esc(l) + '</span>' : esc(l);
+  }).join("\n") + '</pre>';
+}
+
+function vsLink(f) {
+  if (!f.abs) return "";
+  const p = f.abs.replace(/\\/g, "/");
+  return '<a class="vs" href="vscode://file/' + encodeURI(p) + ':' + f.line + '" title="用 VS Code 開到這一行" onclick="event.stopPropagation()">VS Code</a>';
+}
+
+function findingTable(list, withAi) {
+  if (!list.length) return '<div class="empty">沒有</div>';
+  const byFile = {};
+  for (const f of list) (byFile[f.file] = byFile[f.file] || []).push(f);
+  let h = '<table class="fd"><tr><th style="width:60px">行</th><th style="width:80px">關卡</th><th style="width:160px">規則</th><th>說明（點一下看程式片段）</th>' +
+          (withAi ? '<th style="width:220px">AI</th>' : "") + '<th style="width:70px"></th></tr>';
+  for (const file of Object.keys(byFile).sort()) {
+    const rows = byFile[file].sort((a, b) => a.line - b.line);
+    h += '<tr class="file"><td colspan="' + (withAi ? 6 : 5) + '">' + esc(file) + '　<span class="hint" style="font-weight:normal">' + rows.length + ' 筆</span></td></tr>';
+    for (const f of rows) {
+      const tag = f.group === "secret" ? '<span class="tag secret">機密</span>'
+                : f.group === "ai" ? '<span class="tag aichk">AI 規範</span>' : '<span class="tag quality">品質</span>';
+      h += '<tr class="hit" onclick="this.nextElementSibling.style.display = this.nextElementSibling.style.display === \'none\' ? \'\' : \'none\'">' +
+           '<td class="ln">' + (f.line > 0 ? f.line : "檔名") + '</td><td>' + tag + '</td><td class="rule">' + esc(f.rule) + '</td>' +
+           '<td>' + esc(f.desc || "") + (f.note ? '<div class="note">AI：' + esc(f.note) + '</div>' : "") + '</td>' +
+           (withAi ? '<td>' + aiCell(f) + '</td>' : "") + '<td>' + vsLink(f) + '</td></tr>' +
+           '<tr style="display:none"><td></td><td colspan="' + (withAi ? 5 : 4) + '">' + (snippetHtml(f) || '<span class="hint">沒有片段</span>') + '</td></tr>';
+    }
+  }
+  return h + '</table>';
+}
+
+function baseText(note) {
+  if (!note) return "";
+  if (note.startsWith("remote:")) return "還沒 push 的提交＋還沒 commit 的修改（相對 " + note.slice(7) + "）";
+  if (note.startsWith("new_branch:")) return "新分支：從 " + note.slice(11) + " 分出後的所有修改（CI 第一次 push 的比對方式）";
+  if (note.startsWith("given:")) return "你指定的比對起點 " + note.slice(6);
+  return note;
+}
+
+function render(r) {
+  let h = "";
+  const f = r.findings || [];
+  const blocks = f.filter((x) => x.final === "block");
+  const cleared = f.filter((x) => x.final === "cleared");
+  const warns = f.filter((x) => x.final === "warn");
+  const where = (r.blocked_at || []).map((a) => WHERE[a] || a).join("、");
+  const chk = (r.stages || []).find((s) => s.id === "ai_check") || {};
+  const chkRan = ["pass", "warn", "block"].includes(chk.status);
+
+  if (r.verdict === "pass") {
+    h += '<div class="banner pass"><h2>✅ 預掃通過</h2><p>照目前的內容 push，CI 檢查（機密規則、品質規則' + (chkRan ? "、AI 規範檢查" : "") + '）不會擋下。' +
+         (warns.length ? "另有 " + warns.length + " 筆警告不擋，建議一起修正。" : "") + '</p>' +
+         (r.error_code === "no_files" ? '<p class="hint">沒有找到要檢查的檔案。</p>' : "") + '</div>';
+  } else if (r.verdict === "blocked") {
+    const maybe = r.pending_ai > 0 && r.pending_ai === blocks.length;
+    h += '<div class="banner ' + (maybe ? "maybe" : "blocked") + '"><h2>' + (maybe ? "⚠️ 可能會被 CI 擋下" : "❌ 會被 CI 擋下") + '</h2>' +
+         '<p>卡在：<b>' + esc(where) + '</b>，共 <b>' + blocks.length + '</b> 筆要修正' + (cleared.length ? "（AI 已清除 " + cleared.length + " 筆誤判）" : "") + '。</p>' +
+         (r.pending_ai > 0 ? '<p>其中 ' + r.pending_ai + ' 筆這次沒有經過 AI 確認，CI 會再送 AI，判定為誤判的會被清除。</p>' : "") +
+         '<p class="hint">確定是誤判：在該行加註解 <code>' + esc((r.ignore || {}).quality || "code-quality:ignore") + '</code>（品質規則）或 <code>' +
+         esc((r.ignore || {}).secret || "secret-scan:ignore") + '</code>（機密規則）。整個檔案都會檢查，舊程式的問題也要修。</p>' +
+         ((r.blocked_at || []).includes("ai") ? '<p class="hint">AI 規範檢查（AI- 開頭）的項目沒有略過註解可用：請修正程式；確定是誤判時由核准人放行。</p>' : "") + '</div>';
+  } else {
+    h += '<div class="banner error"><h2>預掃沒有完成</h2><p>' + esc(ERRORS[r.error_code] || "") + '</p><p class="hint">' + esc(r.error || "") + '</p></div>';
+  }
+
+  if ((r.stages || []).length) h += '<div class="pipe">' + r.stages.map(stageView).join("") + '</div>';
+  if (r.ok && chkRan) {
+    h += '<div class="alert warn">⑤ AI 規範檢查的判斷每次可能略有不同，以 CI 的結果為準。' +
+         (chk.not_checked > 0 ? "這次有 " + chk.not_checked + " 次呼叫沒有回應（Agent 沒回應或超過時限），那些部分沒有檢查到；CI 遇到時也不擋。" : "") + '</div>';
+  } else if (r.ok && chk.status === "no_answer") {
+    h += '<div class="alert warn">⑤ AI 規範檢查這次完全沒有檢查到（Agent 都沒有回應），上面的結果不包含它。可以稍後再試。</div>';
+  } else if (r.ok && r.error_code !== "no_files" && chk.ci === "yes" && chk.reason !== "secret_blocked") {
+    h += '<div class="alert warn">CI 在這個專案／分支另外會跑 ⑤ AI 規範檢查；這次沒有執行，上面的結果不包含它。</div>';
+  }
+
+  lastResult = r;
+  if (r.ok) {
+    h += '<div class="card export"><b>匯出結果</b>' +
+         '<button class="btn" type="button" onclick="copyReport()">📋 複製（貼給 AI 修正）</button>' +
+         '<button class="btn" type="button" onclick="downloadReport()">⬇ 下載 .md</button>' +
+         '<label><input type="checkbox" id="expWarn"' + (blocks.length ? "" : " checked") + '> 含警告</label>' +
+         '<span class="ok" id="expMsg"></span>' +
+         '<span class="hint" style="flex-basis:100%">內容：規則說明、每筆問題的檔案與行號、程式片段（機密值已遮蔽成 __MASKED__）、修正要求。</span></div>';
+    h += fixCard(r);
+  }
+
+  if (r.verdict === "blocked" || blocks.length) {
+    h += '<div class="card"><h2>❌ 必須修正（會擋下 CI）　<span class="hint">' + blocks.length + ' 筆</span></h2>' + findingTable(blocks, true) + '</div>';
+  }
+  if (cleared.length) {
+    h += '<div class="card"><details><summary style="cursor:pointer"><b>AI 判定為誤判、已清除</b> <span class="hint">' + cleared.length + ' 筆，CI 也會放行</span></summary>' + findingTable(cleared, true) + '</details></div>';
+  }
+  if (warns.length) {
+    h += '<div class="card"><h2>⚠️ 警告（不擋，建議修正）　<span class="hint">' + warns.length + ' 筆</span></h2>' + findingTable(warns, false) + '</div>';
+  }
+  if ((chk.unchecked || []).length) {
+    h += '<div class="card"><details><summary style="cursor:pointer"><b>⑤ AI 規範檢查沒檢查到的部分</b> <span class="hint">' + chk.unchecked.length +
+         ' 段（檔案:行號範圍），不擋</span></summary><div class="files" style="margin-top:10px">' + chk.unchecked.map(esc).join("<br>") + '</div></details></div>';
+  }
+
+  const sc = r.scope || {};
+  if (sc.mode) {
+    const modeText = { changes: "這次 push 會帶上去的檔案", paths: "指定檔案或資料夾", upload: "上傳檔案" }[sc.mode] || sc.mode;
+    const pj = r.project || {};
+    h += '<div class="card"><details><summary style="cursor:pointer"><b>檢查範圍與設定</b> <span class="hint">' + (sc.file_count || 0) + ' 個檔案，' + (r.seconds || 0) + ' 秒</span></summary><div class="kv" style="margin-top:10px">' +
+         '<div>方式</div><div>' + esc(modeText) + '</div>' +
+         (sc.root ? '<div>專案資料夾</div><div>' + esc(sc.root) + '</div>' : "") +
+         (sc.branch ? '<div>分支</div><div>' + esc(sc.branch) + '</div>' : "") +
+         (sc.base ? '<div>比對起點</div><div>' + esc(sc.base) + '　' + esc(baseText(sc.base_note)) + '</div>' : "") +
+         '<div>專案</div><div>' + esc(pj.path || "（未指定）") + '　設定檔 ' + esc(pj.config || "") + '　新站台：' + (pj.new_site ? "是" : "否") + '</div>' +
+         '<div>規則版本</div><div>' + esc((r.tools || {}).label || "") + '</div>' +
+         ((sc.untracked || []).length ? '<div>未加入版控</div><div>' + esc(sc.untracked.join("、")) + '</div>' : "") +
+         ((sc.rejected || []).length ? '<div>無法檢查</div><div style="color:var(--bad)">' + sc.rejected.map(rejectedText).map(esc).join("<br>") + '</div>' : "") +
+         '</div>' + ((sc.files || []).length ? '<div class="files" style="margin-top:10px">' + sc.files.map(esc).join("<br>") + '</div>' : "") +
+         '<p class="hint">預掃檢查的是工作目錄目前的內容；CI 檢查的是 push 上去的 commit。CI 的比對起點是這個分支上次通過檢查的 commit（記在 Runner），預掃以 origin 分支估計；之前 push 被擋過的話，CI 的範圍可能比這裡大。</p></details></div>';
+  }
+  $("out").innerHTML = h;
+}
+
+// ---------------------------------------------------------------- choosing files and folders
+// One path per line; a line may hold several "quoted" paths (as Explorer's 複製路徑 gives them).
+function parsePaths(text) {
+  const out = [];
+  for (const line of String(text || "").split(/\r?\n/)) {
+    const quoted = line.match(/"[^"]+"/g);
+    if (quoted) quoted.forEach((q) => { const t = q.slice(1, -1).trim(); if (t) out.push(t); });
+    else if (line.trim()) out.push(line.trim());
+  }
+  return [...new Set(out)];
+}
+function isFullPath(p) { return /^[A-Za-z]:[\\/]/.test(p) || /^\\\\[^\\]/.test(p); }
+
+// The Windows dialog opens on this PC (the pre-scan server runs here); the page waits until it is closed.
+async function pickDialog(kind, start, title) {
+  setState("請在跳出的視窗選擇（若沒看到，可能在瀏覽器後面）", true);
+  try {
+    const j = await api("POST", "/api/pick", { kind, start: start || "", title });
+    setState("", false);
+    return j.cancelled ? [] : (j.paths || []);
+  } catch (e) {
+    setState("", false);
+    alert("無法開啟選擇視窗：" + e.message + "\n請改用貼上路徑。");
+    return [];
+  }
+}
+async function pickPaths(kind) {
+  const cur = parsePaths($("paths").value);
+  const got = await pickDialog(kind, cur.length ? cur[cur.length - 1] : $("repo").value.trim(),
+                               kind === "files" ? "選擇要檢查的檔案（可多選）" : "選擇要檢查的資料夾");
+  if (got.length) { $("paths").value = parsePaths(cur.concat(got).join("\n")).join("\n"); save(); }
+}
+async function pickRepo() {
+  const got = await pickDialog("folder", $("repo").value.trim(), "選擇專案資料夾（repo 裡任一層都可以）");
+  if (got.length) { $("repo").value = got[0]; save(); }
+}
+function rejectedText(r) {
+  const i = String(r).lastIndexOf("|");
+  if (i < 0) return r + "（不存在或不在專案內）";
+  const why = { relative: "不是完整路徑", outside: "和第一個路徑不在同一個專案", missing: "找不到這個檔案或資料夾" }[r.slice(i + 1)] || r.slice(i + 1);
+  return r.slice(0, i) + "（" + why + "）";
+}
+
+// ---------------------------------------------------------------- export: Markdown for people and for AI
+const LANG = { cs: "csharp", cshtml: "cshtml", vb: "vbnet", js: "javascript", ts: "typescript", vue: "vue", sql: "sql",
+               html: "html", htm: "html", aspx: "aspx", ascx: "aspx", config: "xml", xml: "xml", json: "json", py: "python", ps1: "powershell" };
+function fenceLang(file) { const m = /\.([A-Za-z0-9]+)$/.exec(file || ""); return m ? (LANG[m[1].toLowerCase()] || "") : ""; }
+
+function aiText(f) {
+  const v = f.ai_verdict ? (VERDICT[f.ai_verdict] || f.ai_verdict) + "／信心" + (CONF[f.ai_confidence] || f.ai_confidence) : "";
+  switch (f.ai_state) {
+    case "kept": return "AI 確認：" + v + (f.ai_reason ? "，" + f.ai_reason : "");
+    case "cleared": return "AI 判定誤判：" + (f.ai_reason || "");
+    case "no_answer": return "AI 沒有有效回覆";
+    case "pending_off": case "pending_no_key": return "未經 AI 確認（CI 會送 AI，可能被判定為誤判）";
+    default: return "";
+  }
+}
+
+function buildReport(r, withWarn) {
+  const f = r.findings || [];
+  const blocks = f.filter((x) => x.final === "block");
+  const warns = withWarn ? f.filter((x) => x.final === "warn") : [];
+  const sc = r.scope || {}, pj = r.project || {};
+  const where = (r.blocked_at || []).map((a) => WHERE[a] || a).join("、");
+  const L = [];
+  const title = r.verdict === "pass" ? "預掃通過" : r.verdict === "blocked" ? "會被 CI 擋下（卡在：" + where + "）" : "預掃沒有完成";
+  L.push("# CI 預掃結果：" + title, "");
+  L.push("- 專案：" + (pj.path || "（未指定）") + (pj.new_site ? "（新站台）" : ""));
+  if (sc.branch) L.push("- 分支：" + sc.branch + (sc.base ? "，比對起點 " + sc.base : ""));
+  L.push("- 檢查檔案：" + (sc.file_count || 0) + " 個；規則版本：" + ((r.tools || {}).label || "") + "；時間：" + (r.started || ""));
+  L.push("- 必須修正：" + blocks.length + " 筆" + (withWarn ? "；警告（不擋）：" + warns.length + " 筆" : ""));
+  const chk = (r.stages || []).find((s) => s.id === "ai_check");
+  if (chk) {
+    const t = aiCheckText(chk);
+    L.push("- ⑤ AI 規範檢查：" + [t.label, t.det, t.ci].filter((x) => x).join("。"));
+  }
+  L.push("- 全部時間：" + (r.seconds || 0) + " 秒", "");
+
+  if (blocks.length || warns.length) {
+    L.push("## 修正要求", "");
+    L.push("以下是公司 CI 檢查（固定規則，以及 AI- 開頭的 AI 規範檢查）在程式碼中找到的問題。請依「規則說明」修改程式：");
+    L.push("1. 「必須修正」的每一筆都要改到不再違反規則；規則檢查的是整個檔案，舊程式也算。");
+    L.push("2. 不要用加註解 `" + ((r.ignore || {}).quality || "code-quality:ignore") + "`／`" + ((r.ignore || {}).secret || "secret-scan:ignore") + "` 的方式略過，除非確定是規則誤判，並說明理由。");
+    L.push("3. 機密規則的值已遮蔽為 `__MASKED__`：請改成從設定檔、環境變數或 GitLab Secret Variables 讀取，不要寫回明文。");
+    L.push("4. 修改時保持原有功能不變；列出每一筆改了什麼。", "");
+
+    const used = [...new Set(blocks.concat(warns).map((x) => x.rule))].sort();
+    L.push("## 規則說明", "");
+    for (const name of used) {
+      const one = blocks.concat(warns).find((x) => x.rule === name);
+      L.push("- **" + name + "**（" + (GROUP[one.group] || one.group) + "，" + (one.severity || "") + "）：" + (one.desc || ""));
+    }
+    L.push("");
+  }
+
+  const group = (list) => { const m = {}; for (const x of list) (m[x.file] = m[x.file] || []).push(x); return m; };
+  if (blocks.length) {
+    L.push("## 必須修正（會擋下 CI，" + blocks.length + " 筆）", "");
+    const g = group(blocks);
+    for (const file of Object.keys(g).sort()) {
+      L.push("### " + file, "");
+      for (const x of g[file].sort((a, b) => a.line - b.line)) {
+        const ai = aiText(x);
+        L.push("- 第 " + x.line + " 行　" + x.rule + (ai ? "　（" + ai + "）" : "") + (x.note ? "：" + x.note : "") +
+               (!x.snippet && x.text ? "　`" + x.text.replace(/`/g, "'") + "`" : ""));
+        if (x.snippet) L.push("", "```" + fenceLang(x.file), x.snippet, "```", "");
+      }
+      L.push("");
+    }
+  }
+  if (warns.length) {
+    L.push("## 警告（不擋 CI，建議一起修正，" + warns.length + " 筆）", "");
+    const g = group(warns);
+    for (const file of Object.keys(g).sort()) {
+      L.push("### " + file, "");
+      for (const x of g[file].sort((a, b) => a.line - b.line)) {
+        L.push("- 第 " + x.line + " 行　" + x.rule + (x.note ? "：" + x.note : "") + (x.text ? "：`" + x.text.replace(/`/g, "'") + "`" : ""));
+      }
+      L.push("");
+    }
+  }
+  if (chk && (chk.unchecked || []).length) {
+    L.push("## ⑤ AI 規範檢查沒檢查到的部分（" + chk.unchecked.length + " 段，不擋）", "");
+    for (const u of chk.unchecked) L.push("- " + u);
+    L.push("");
+  }
+  return L.join("\n");
+}
+
+// ---------------------------------------------------------------- fix: the Agent proposes a corrected version of one file
+const FIX_ERR = {
+  off: "共用設定已關閉修正功能。", no_key: "沒有 Agent 金鑰。", no_file: "預掃時複製的檔案已被清除（超過一天會自動刪除），請重新預掃。",
+  no_items: "這個檔案沒有要修的項目（只有警告時請勾選「連警告一起修」）。", binary: "不是文字檔。", process_ended: "修正程式意外結束。"
+};
+const LEVEL = { block: "擋下", warn: "警告" };
+const arr = (x) => Array.isArray(x) ? x : (x == null ? [] : [x]);
+
+// the reasons Fix-PreScan.ps1 writes itself are English: shown in Chinese here (the Agent's own reasons are Chinese)
+function zhReason(t) {
+  const s = String(t || "");
+  let m;
+  if (s.startsWith("this rule looks at the file name")) return "依檔名判斷的規則，請自行處理（例如把檔案移出版控）";
+  if (s.startsWith("the line is not in the file")) return "這一行已不在檔案裡";
+  if ((m = /^more than (\d+) items/.exec(s))) return "超過一次上限 " + m[1] + " 筆：先修其他項目、重新預掃後再修這些";
+  if (s.startsWith("the time limit was reached")) return "超過時間上限，沒有送出";
+  if ((m = /^the Agent call failed: ([\s\S]*)$/.exec(s))) return "AI 呼叫失敗：" + m[1];
+  if (s.startsWith("the Agent did not fix it")) return "AI 沒有提出可用的修改";
+  if ((m = /^outside the lines it may change \((\d+)-(\d+)\)/.exec(s))) return "超出可以修改的範圍（第 " + m[1] + "–" + m[2] + " 行）";
+  if (s.startsWith("it writes the hidden value")) return "把遮蔽值 __MASKED__ 寫回程式";
+  if ((m = /^it adds an ignore comment \((.+)\)/.exec(s))) return "加了略過註解 " + m[1];
+  if (s.startsWith("it changes a hidden line")) return "改到不能修改的機密行";
+  if ((m = /^it overlaps another edit \(lines (\d+)-(\d+)\)/.exec(s))) return "和另一處修改重疊（第 " + m[1] + "–" + m[2] + " 行）";
+  return s;
+}
+
+function fixCard(r) {
+  fixGen++;
+  fixResults = {};
+  const byFile = {};
+  for (const x of (r.findings || [])) {
+    if (x.final !== "block" && x.final !== "warn") continue;
+    const o = byFile[x.file] = byFile[x.file] || { file: x.file, block: 0, warn: 0 };
+    o[x.final]++;
+  }
+  // files that block first, then by name
+  fixFiles = Object.keys(byFile).map((k) => byFile[k]).sort((a, b) => (b.block > 0) - (a.block > 0) || (a.file < b.file ? -1 : a.file > b.file ? 1 : 0));
+  if (!fixFiles.length) return "";
+  const why = !info ? "" : !info.fix_found ? "這個預掃版本沒有修正功能（缺 Fix-PreScan.ps1）。"
+    : (!info.fix || !info.ai_review) ? "共用設定已關閉修正功能（prescan-settings.json 的 fix）。"
+    : !info.key_source ? "沒有 Agent 金鑰，無法產生修正版。" : "";
+  let h = '<div class="card"><h2>🔧 AI 修正建議（單檔）</h2>' +
+    '<div class="hint">把這個檔案的問題交給 AI 修正，產生修改後的整份檔案，可以複製或下載到自己的專案測試；不會改動你的專案。' +
+    '機密值以 __MASKED__ 送出。一次最多處理 ' + ((info && info.fix_max_items) || 40) + ' 筆，每段約 1～3 分鐘。修完會用相同的固定規則再掃一次。</div>' +
+    (why ? '<div class="alert warn" style="margin-top:8px">' + esc(why) + '</div>' : "");
+  fixFiles.forEach((o, i) => {
+    h += '<div class="fx"><div class="fxhead"><span class="fxname">' + esc(o.file) + '</span>' +
+         '<span class="hint">擋下 ' + o.block + '／警告 ' + o.warn + '</span>' +
+         '<label><input type="checkbox" id="fxw' + i + '"' + (o.block ? "" : " checked") + (o.warn ? "" : " disabled") + '> 連警告一起修</label>' +
+         '<button class="btn" type="button" id="fxb' + i + '" onclick="startFix(' + i + ')"' + (why ? " disabled" : "") + '>產生修正版</button>' +
+         '<span class="hint" id="fxs' + i + '"></span></div><div id="fxo' + i + '"></div></div>';
+  });
+  return h + '</div>';
+}
+
+function fixState(i, text, busy) {
+  const e = $("fxs" + i);
+  if (e) e.innerHTML = (busy ? '<span class="spin"></span>' : "") + esc(text);
+}
+
+async function startFix(i) {
+  const o = fixFiles[i];
+  const withWarn = $("fxw" + i).checked;
+  if (!o.block && !withWarn) { alert("這個檔案只有警告，請勾選「連警告一起修」。"); return; }
+  $("fxb" + i).disabled = true;
+  $("fxo" + i).innerHTML = "";
+  fixState(i, "送出中…", true);
+  try {
+    const j = await api("POST", "/api/fix/start?id=" + jobId, { file: o.file, include_warn: withWarn });
+    pollFix(i, j.fix, Date.now(), fixGen, jobId);
+  } catch (e) {
+    fixState(i, "", false);
+    $("fxb" + i).disabled = false;
+    $("fxo" + i).innerHTML = '<div class="alert bad">無法開始：' + esc(e.message) + '</div>';
+  }
+}
+
+function pollFix(i, fix, t0, gen, job) {
+  if (gen !== fixGen) return;
+  api("GET", "/api/fix/status?id=" + job + "&fix=" + fix).then((j) => {
+    if (gen !== fixGen) return;
+    const sec = Math.round((Date.now() - t0) / 1000);
+    if (j.done) {
+      fixState(i, "完成，" + sec + " 秒", false);
+      $("fxb" + i).disabled = false;
+      $("fxb" + i).textContent = "重新產生";
+      renderFix(i, fix, j.result || { ok: false, error: "沒有結果" }, j.log || "");
+      return;
+    }
+    const log = j.log || "";
+    const plan = /\[fix\] (\d+) call\(s\) planned/.exec(log);
+    const n = (log.match(/\[fix\] call \d+:/g) || []).length;
+    let t = "AI 修正中…";
+    if (n > 0) t = "AI 修正中：第 " + n + (plan && n <= +plan[1] ? " / " + plan[1] : "") + " 段";
+    else if (/scan of the corrected file/.test(log)) t = "重新掃描修正後的檔案…";
+    fixState(i, t + "，" + sec + " 秒", true);
+    setTimeout(() => pollFix(i, fix, t0, gen, job), 1500);
+  }).catch((e) => {
+    if (gen !== fixGen) return;
+    fixState(i, "", false);
+    $("fxb" + i).disabled = false;
+    $("fxo" + i).innerHTML = '<div class="alert bad">連線中斷：' + esc(e.message) + '。請確認啟動視窗還開著。</div>';
+  });
+}
+
+function hunkHtml(e, items) {
+  const where = arr(e.ids).map((id) => items[id] ? items[id].rule + "（第 " + items[id].line + " 行）" : "#" + id).join("、");
+  const lines = arr(e.old).map((l) => '<span class="del">- ' + esc(l) + '</span>')
+    .concat(arr(e.new).map((l) => '<span class="add">+ ' + esc(l) + '</span>'));
+  return '<div class="hunk"><div class="hh"><b>第 ' + e.start + (e.end !== e.start ? "–" + e.end : "") + ' 行</b>' +
+         '<span class="hint">（修正後從第 ' + e.new_start + ' 行起）</span>　' + esc(e.summary || "") +
+         (where ? '<div class="hint">' + esc(where) + '</div>' : "") + '</div><pre class="diff">' + lines.join("\n") + '</pre></div>';
+}
+
+function renderFix(i, fix, r, log) {
+  const out = $("fxo" + i);
+  if (!out) return;
+  const logHtml = '<details class="fxd"><summary>執行紀錄</summary><pre class="log">' + esc(log) + '</pre></details>';
+  if (!r.ok) {
+    out.innerHTML = '<div class="alert bad" style="margin-top:8px">沒有完成：' + esc(FIX_ERR[r.error_code] || "") + ' <span class="hint">' + esc(r.error || "") + '</span></div>' + logHtml;
+    return;
+  }
+  fixResults[i] = { fix, r };
+  const items = {};
+  arr(r.items).forEach((x) => { items[x.id] = x; });
+  const edits = arr(r.edits), skipped = arr(r.skipped), rejected = arr(r.rejected), notes = arr(r.notes);
+  const fixedIds = new Set();
+  edits.forEach((e) => arr(e.ids).forEach((id) => fixedIds.add(id)));
+  const total = arr(r.items).length;
+  let h = '<div class="fxsum">';
+  if (r.changed) {
+    h += '修改 <b>' + edits.length + '</b> 處，處理 <b>' + fixedIds.size + '</b> / ' + total + ' 筆；未處理 ' + skipped.length + ' 筆。';
+    const rs = r.rescan || {};
+    if (rs.ran) {
+      h += '<br>修正後重掃（只跑固定規則，不送 AI）：擋下 ' + rs.before_block + ' → <b>' + rs.after_block + '</b>，警告 ' + rs.before_warn + ' → <b>' + rs.after_warn + '</b>。';
+    } else if (rs.detail) {
+      h += '<br><span class="hint">修正後重掃失敗：' + esc(rs.detail) + '</span>';
+    }
+  } else {
+    h += 'AI 沒有提出可以套用的修改，檔案沒有變動。未處理 ' + skipped.length + ' 筆，原因見下方。';
+  }
+  h += '<span class="hint">　編碼 ' + esc(r.encoding || "") + '，' + (r.seconds || 0) + ' 秒，Agent 程式 ' + esc(r.program || "") + '</span></div>';
+  if (r.changed) {
+    h += '<div class="fxbtns"><button class="btn" type="button" onclick="copyFixed(' + i + ')">📋 複製修正後的檔案</button>' +
+         '<button class="btn" type="button" onclick="downloadFixed(' + i + ')">⬇ 下載 ' + esc(String(r.file).split("/").pop()) + '</button>' +
+         '<button class="btn" type="button" onclick="copyFixNotes(' + i + ')">📋 複製修改說明</button><span class="ok" id="fxm' + i + '"></span></div>' +
+         '<div class="alert warn" style="margin:6px 0">AI 產生、沒有編譯過：請放進自己的專案建置、測試，確認後再 commit。</div>';
+  }
+  if (notes.length) h += '<div class="fxsum"><b>需要人工處理：</b><br>' + notes.map(esc).join("<br>") + '</div>';
+  if (edits.length) h += '<details class="fxd" open><summary><b>修改處</b>（' + edits.length + '）</summary>' + edits.map((e) => hunkHtml(e, items)).join("") + '</details>';
+  if (skipped.length) {
+    h += '<details class="fxd"' + (r.changed ? "" : " open") + '><summary><b>未處理</b>（' + skipped.length + '）</summary><table class="fxt">' +
+         skipped.map((s) => { const x = items[s.id] || {}; return '<tr><td class="ln">' + (x.line > 0 ? x.line : "檔名") + '</td><td class="rule">' + esc(x.rule || "") +
+           '</td><td>' + esc(LEVEL[x.level] || "") + '</td><td>' + esc(zhReason(s.reason)) + '</td></tr>'; }).join("") + '</table></details>';
+  }
+  if (rejected.length) {
+    h += '<details class="fxd"><summary>AI 提出、但沒有採用的修改（' + rejected.length + '）</summary><table class="fxt">' +
+         rejected.map((x) => '<tr><td class="ln">' + x.start + "–" + x.end + '</td><td>' + esc(x.summary || "") + '</td><td>' + esc(zhReason(x.reason)) + '</td></tr>').join("") + '</table></details>';
+  }
+  const rem = arr((r.rescan || {}).remaining);
+  if (rem.length) {
+    h += '<details class="fxd"><summary>修正後仍有的項目（' + rem.length + '）</summary><table class="fxt">' +
+         rem.map((x) => '<tr><td class="ln">' + x.line + '</td><td class="rule">' + esc(x.rule) + '</td><td>' + esc(LEVEL[x.level] || "") + '</td></tr>').join("") + '</table></details>';
+  }
+  out.innerHTML = h + logHtml;
+}
+
+function fixMsg(i, t) { const e = $("fxm" + i); if (e) { e.textContent = t; setTimeout(() => { e.textContent = ""; }, 3000); } }
+
+function copyText(text, done) {
+  const fallback = () => {
+    const ta = document.createElement("textarea");
+    ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0";
+    document.body.appendChild(ta); ta.select();
+    try { document.execCommand("copy"); done("已複製"); } catch (e) { done("複製失敗，請改用下載"); }
+    document.body.removeChild(ta);
+  };
+  if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(text).then(() => done("已複製"), fallback);
+  else fallback();
+}
+
+function copyFixed(i) {
+  const x = fixResults[i];
+  if (x) copyText(x.r.fixed_text || "", (t) => fixMsg(i, t));
+}
+
+function copyFixNotes(i) {
+  const x = fixResults[i];
+  if (!x) return;
+  const r = x.r, items = {};
+  arr(r.items).forEach((it) => { items[it.id] = it; });
+  const L = ["# 修正說明：" + r.file, "", "AI 產生，沒有編譯過，請建置、測試後再 commit。", ""];
+  L.push("## 修改（" + arr(r.edits).length + " 處）", "");
+  for (const e of arr(r.edits)) {
+    L.push("- 第 " + e.start + (e.end !== e.start ? "–" + e.end : "") + " 行：" + (e.summary || "") + "（" +
+           arr(e.ids).map((id) => items[id] ? items[id].rule : "#" + id).join("、") + "）");
+  }
+  if (arr(r.skipped).length) {
+    L.push("", "## 未處理（" + arr(r.skipped).length + " 筆）", "");
+    for (const s of arr(r.skipped)) { const it = items[s.id] || {}; L.push("- 第 " + it.line + " 行 " + (it.rule || "") + "：" + zhReason(s.reason)); }
+  }
+  if (arr(r.notes).length) { L.push("", "## 需要人工處理", ""); arr(r.notes).forEach((n) => L.push("- " + n)); }
+  const rs = r.rescan || {};
+  if (rs.ran) L.push("", "修正後重掃（固定規則）：擋下 " + rs.before_block + " → " + rs.after_block + "，警告 " + rs.before_warn + " → " + rs.after_warn);
+  copyText(L.join("\n"), (t) => fixMsg(i, t));
+}
+
+async function downloadFixed(i) {
+  const x = fixResults[i];
+  if (!x) return;
+  try {
+    const res = await fetch("/api/fix/file?id=" + jobId + "&fix=" + x.fix, { headers: { "X-PreScan-Token": TOKEN } });
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    const blob = await res.blob();
+    const name = String(x.r.file).split("/").pop();
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = name;
+    document.body.appendChild(a); a.click(); document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    fixMsg(i, "已下載 " + name);
+  } catch (e) {
+    alert("下載失敗：" + e.message + "\n可以改用「複製修正後的檔案」。");
+  }
+}
+
+function exportMsg(t) { const e = $("expMsg"); if (e) { e.textContent = t; setTimeout(() => { e.textContent = ""; }, 3000); } }
+
+function copyReport() {
+  if (!lastResult) return;
+  const text = buildReport(lastResult, $("expWarn").checked);
+  const fallback = () => {
+    const ta = document.createElement("textarea");
+    ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0";
+    document.body.appendChild(ta); ta.select();
+    try { document.execCommand("copy"); exportMsg("已複製"); } catch (e) { exportMsg("複製失敗，請改用下載"); }
+    document.body.removeChild(ta);
+  };
+  if (navigator.clipboard && window.isSecureContext) {
+    navigator.clipboard.writeText(text).then(() => exportMsg("已複製，" + text.length + " 字"), fallback);
+  } else { fallback(); }
+}
+
+function downloadReport() {
+  if (!lastResult) return;
+  const text = buildReport(lastResult, $("expWarn").checked);
+  const d = new Date(), p2 = (n) => String(n).padStart(2, "0");
+  const stamp = d.getFullYear() + p2(d.getMonth() + 1) + p2(d.getDate()) + "-" + p2(d.getHours()) + p2(d.getMinutes());
+  const name = "prescan-" + (((lastResult.project || {}).name) || "result").replace(/[^A-Za-z0-9_.-]/g, "_") + "-" + stamp + ".md";
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([text], { type: "text/markdown;charset=utf-8" }));
+  a.download = name;
+  document.body.appendChild(a); a.click(); document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  exportMsg("已下載 " + name);
+}
+
+load();
+loadInfo();
+</script>
+</body>
+</html>

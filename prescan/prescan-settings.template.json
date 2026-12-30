@@ -1,0 +1,41 @@
+{
+  "_readme": [
+    "範本。實際使用的 prescan-settings.json 放在共用資料夾（與 PreScan.cmd 同一層），裡面有 Agent 金鑰，不進版控。",
+    "第一次建立：把本檔複製成 prescan-settings.json，填入 agent_api_key。Sync-PreScan.cmd 不會動到那一份。",
+    "tools_sources：ci-tools 規則與掃描程式的位置，依序嘗試，第一個可用的生效。",
+    "  Runner 主機的唯讀共用（例如 \\\\Runner主機\\ci-tools）：讀 current.txt，用 CI 正在使用的那一版，不用另外同步。",
+    "  副本：資料夾內有 secret-scan\\Scan-Secrets.ps1（或直接是 secret-scan 資料夾）。相對路徑以本檔所在資料夾為準。",
+    "  連不到的網路路徑會等很久才逾時，不用的來源請刪掉。範例見 _example_tools_sources。",
+    "port：本機網頁的連接埠；被占用時自動往後找 9 個。",
+    "ai_review：false＝所有人都不呼叫 AI（只跑規則）。",
+    "ai_check：false＝所有人都不能勾選第 ⑤ 關（AI 規範檢查）。沒寫＝可以勾選；頁面預設不勾，勾了才跑。Agent 太慢或太忙時改成 false。",
+    "ai_check_max_lines：第 ⑤ 關一次最多檢查幾行程式（範圍內 .cs 的總行數），超過就不執行。沒寫＝20000；0＝不限。實測約每一萬行 6 分鐘。",
+    "fix：false＝所有人都看不到「產生修正版」（AI 修正建議）。沒寫＝可以使用（需要金鑰，ai_review 也不能是 false）。",
+    "fix_program：修正要呼叫的 Agent 程式代碼，沒寫＝CODEQC（不給工具、整段程式放進 prompt，與第 ⑤ 關相同）。",
+    "fix_items_per_call：每次呼叫最多送幾筆問題，沒寫＝6。Agent 的回覆超過約 8000 字會失敗，不要調太大。",
+    "fix_max_items：一次修正最多處理幾筆，超過的列為未處理，沒寫＝40。fix_max_minutes：一次修正的時限（分鐘），沒寫＝15。",
+    "agent_api_key：ERP_DEV 系統的 Agent 金鑰（與 CI 的 ERP_AGENT_API_KEY 相同）。同仁自己設了環境變數 ERP_AGENT_API_KEY 時以環境變數為準。",
+    "  金鑰只在同仁電腦上的預掃程式裡使用，不會傳到網頁、不寫進紀錄；但能讀共用資料夾的人都看得到，請限制共用資料夾的權限。",
+    "agent_env：其他 ERP_AGENT_* 覆寫值，例如 ERP_AGENT_USER_ID（空白＝Invoke-AiReview.ps1 的預設值）。"
+  ],
+  "_example_tools_sources": [
+    "\\\\RUNNER-HOST\\ci-tools",
+    "ci-tools-copy"
+  ],
+  "tools_sources": [
+    "ci-tools-copy"
+  ],
+  "port": 8765,
+  "ai_review": true,
+  "ai_check": true,
+  "ai_check_max_lines": 20000,
+  "fix": true,
+  "fix_program": "CODEQC",
+  "fix_items_per_call": 6,
+  "fix_max_items": 40,
+  "fix_max_minutes": 15,
+  "agent_api_key": "***REDACTED***",
+  "agent_env": {
+    "ERP_AGENT_USER_ID": ""
+  }
+}

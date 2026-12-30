@@ -1,0 +1,15 @@
+{
+  "_readme": [
+    "ERP_Web 的設定。只寫與 _default.json 不同的項目。",
+    "web.config 暫時排除：既有機密尚未清完，修完後移除這一筆。"
+  ],
+  "exclude": [
+	"web.config",
+	"*/web.config"
+  ],
+  "approvers": [],
+  "quality_scan": true,
+  "quality_scan_branches": ["develop", "@tags"],
+  "ai_check": true,
+  "ai_check_branches": ["develop", "@tags"]
+}

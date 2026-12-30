@@ -1,0 +1,115 @@
+{
+  "version": "2.2",
+  "_readme": [
+    "AI 規範檢查的設定，由 Run-SecretScan.ps1 在固定規則之後交給 Invoke-AiCodeCheck.ps1 使用；預掃的第 ⑤ 關也用這一份。判斷規範的內文在 ai-check-prompt.txt，每次呼叫都會送給 Agent。",
+    "範圍與機密掃描相同：上次通過的 commit 之後有異動的檔案，整個檔案都檢查（檔案裡原本就有的問題也算）。只看 paths 列出的檔案類型。",
+    "要不要擋：rules[].severity 列在 block_severity 內（High、Critical），而且 AI 標「確定」的項目會擋下部署；AI 標「待確認」的，以及 Medium 的類別，都只警告。",
+    "AI 被停用、Agent 異常或超過時限時不會因此擋下，已經查到的結果照樣算；通知信會寫明「AI 規範檢查沒有檢查完整」。",
+    "── 時限與重試（避免 Agent 異常時佔住 Runner）──",
+    "call_timeout_sec：單次呼叫最多等幾秒（Agent 上限 300）。逾時的呼叫不重送。",
+    "retry：同一次呼叫「很快就失敗」（連不上、HTTP 5xx、回覆不能用）時最多重送幾次。",
+    "stop_after_timeouts：連續幾次逾時，這個 job 的 AI 檢查就整關停止。stop_after_failures：連續幾次任何失敗（含逾時）就整關停止。只停自己這個 job，下一個 job 照常呼叫。",
+    "整關停止，或這次的呼叫全部失敗時會寄警告信；收件者與間隔在 projects/_default.json 的 ai_alert_mail、ai_alert_quiet_minutes。",
+    "max_minutes：整個檢查最多幾分鐘；再超過 1 分鐘，外層會直接結束程序。上次通過之後改到的段落（不分檔案）最先檢查，時間到了沒輪到的是同檔案裡的舊程式。",
+    "── 切段與快取 ──",
+    "chunk_lines：每段約幾行。cut：member＝在方法、屬性結束的地方切（大括號對不起來的檔案自動改成平均切），even＝依行數平均切。cut_every：數字越大，每段越接近上限。context_lines：不得已切在方法中間時，多帶前後幾行。",
+    "cache_days：同一段內容、同一版規範已經檢查過就沿用上次結果，保留幾天；0＝不用快取。",
+    "parallel：同時送幾段。max_items_per_call：每段最多回報幾項。",
+    "── 類別 ──",
+    "rules[].name 是「AI-」加上規範裡的類別代碼，不可改名。enabled：false 表示不問這個類別。",
+    "AI-SQL_IN_CONTROLLER 停用：固定規則 Q-SqlInController 已經用路徑限定只查 Controller 檔；AI 會把沒有 Controller 的 WebForm 頁面也報進來。",
+    "rules[].severity：會擋的類別（High、Critical）和只警告的類別分開呼叫，會擋的先問，所以中途停止時會擋的部分最先完成。新類別先用 Medium 試跑，確認誤判不多再改 High。",
+    "new_site：true 表示只在新站台問這個類別（名單在 projects/_default.json 的 new_site_projects）。",
+    "hide_message：true 表示信件與 job log 不顯示 Agent 寫的說明，只顯示位置（說明裡可能重複寫出機密值）。",
+    "covered_by：固定規則的名稱清單（可用萬用字元 *）。同一個檔案同一行，清單裡的固定規則已經報過時，這個類別的「警告」不再重複列出，以固定規則那一筆為準。會擋下的項目不受影響，一律列出。",
+    "hide_message_pattern：運算式；不論類別，Agent 寫的說明符合這個運算式就不顯示（例如說明提到金鑰、密碼）。"
+  ],
+  "block_severity": [
+    "Critical",
+    "High"
+  ],
+  "paths": [
+    "*.cs"
+  ],
+  "exclude": [],
+  "max_file_size_kb": 1024,
+  "call_timeout_sec": 120,
+  "retry": 1,
+  "stop_after_timeouts": 2,
+  "stop_after_failures": 3,
+  "max_minutes": 5,
+  "chunk_lines": 450,
+  "cut": "member",
+  "cut_every": 4,
+  "context_lines": 30,
+  "cache_days": 30,
+  "parallel": 3,
+  "max_items_per_call": 20,
+  "hide_message_pattern": "(?i)金鑰|密碼|憑證|password|passwd|secret|token|api[_-]?key|private[_-]?key",
+  "texts": {
+    "unconfirmed": "［待確認］",
+    "hidden": "（說明不顯示，請看該行）"
+  },
+  "rules": [
+    {
+      "name": "AI-SQL_IN_CONTROLLER",
+      "enabled": false,
+      "severity": "Medium",
+      "covered_by": ["Q-SqlInController"],
+      "description": "Controller 內直接寫 SQL 或直接存取資料庫。Controller 只處理 HTTP，SQL 與資料存取請移到 Service"
+    },
+    {
+      "name": "AI-SQL_CONCAT",
+      "enabled": true,
+      "severity": "Medium",
+      "covered_by": ["Q-SqlInterpolated"],
+      "description": "SQL 用字串相加或字串插值把變數的值拼進去（有 SQL injection 風險），請改用參數。拼進去的是資料表名稱或方法內寫死的常數時標「待確認」"
+    },
+    {
+      "name": "AI-SECURITY",
+      "enabled": true,
+      "severity": "Medium",
+      "covered_by": ["Q-HostUrl", "Q-PrivateIp", "Q-ServerName", "Unc-Path"],
+      "hide_message": true,
+      "description": "程式裡寫死帳號、密碼、金鑰。使用者輸入直接當檔案路徑、指令或網址等情形，單看一個檔案無法確定，一律標「待確認」"
+    },
+    {
+      "name": "AI-SQL_SMELL",
+      "enabled": true,
+      "severity": "Medium",
+      "description": "SQL 不良寫法：大量寫死對照的 CASE WHEN（應改參數表）、沒有篩選條件就查整張資料表、SELECT *"
+    },
+    {
+      "name": "AI-DUPLICATE_CODE",
+      "enabled": true,
+      "severity": "Medium",
+      "description": "同一個檔案內有兩段以上邏輯相同、只差變數或常數的程式（約 10 行以上），應抽成方法"
+    },
+    {
+      "name": "AI-HARDCODE",
+      "enabled": true,
+      "severity": "Medium",
+      "covered_by": ["Q-Email", "Q-HostUrl", "Q-PrivateIp", "Q-DrivePath", "Q-ServerName", "Unc-Path"],
+      "description": "寫死同仁或客戶 email、同仁工號、部門代碼、公司伺服器路徑或主機位址，應放設定檔、資料庫或參數表"
+    },
+    {
+      "name": "AI-OBSOLETE_API",
+      "enabled": false,
+      "new_site": true,
+      "severity": "Medium",
+      "description": "[新站台] 使用已宣告過時的類別或成員（BaseService、CRUDModel<T>、過時的 _logger／_Log）。固定規則 Q-ServiceBase、Q-ObsoleteCrudModel、Q-ObsoleteLogger 已涵蓋，預設不問"
+    },
+    {
+      "name": "AI-BUG",
+      "enabled": false,
+      "severity": "Medium",
+      "description": "程式錯誤：可能為空的值未檢查、條件或邊界寫反、例外被吃掉、交易失敗未還原、明確的邏輯錯誤。不在預告的規則清單內，預設不問"
+    },
+    {
+      "name": "AI-DEAD_CODE",
+      "enabled": false,
+      "severity": "Medium",
+      "description": "空方法，或明顯沒有被使用的 private 方法。不在預告的規則清單內，預設不問"
+    }
+  ]
+}
